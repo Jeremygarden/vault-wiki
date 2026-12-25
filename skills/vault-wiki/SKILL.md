@@ -31,7 +31,8 @@ Not for a one-off edit to a note the user names; the obsidian skill covers that.
 
 ## Start of every session
 
-1. Vault folder: the `vault_wiki.path` skill setting, else `OBSIDIAN_VAULT_PATH`, else ask.
+1. Vault folder: the `vault_wiki.path` skill setting (in Hermes:
+   `hermes config get skills.config.vault_wiki.path`), else `OBSIDIAN_VAULT_PATH`, else ask.
 2. All commands below are
    `python3 "${HERMES_SKILL_DIR}/scripts/vaultwiki.py" --vault "<vault>" <command>`
    (`py` instead of `python3` on Windows).

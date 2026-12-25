@@ -58,6 +58,8 @@ hermes skills install Jeremygarden/vault-wiki/skills/vault-wiki --category note-
 hermes config set skills.config.vault_wiki.path /path/to/your/vault
 ```
 
+Hermes may warn that this key is not recognized. It is a skill setting and is saved anyway.
+
 **Claude Code, Codex and other agents that read `SKILL.md`**
 
 Copy `skills/vault-wiki/` into the agent's skills folder and set `OBSIDIAN_VAULT_PATH`.
