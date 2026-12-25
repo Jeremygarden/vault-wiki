@@ -495,7 +495,7 @@ def cmd_lint(vault, args):
                 warnings.append(f"{rel}: no other note links here")
             if len(note.body) > args.max_chars:
                 warnings.append(f"{rel}: {len(note.body)} characters; consider splitting it")
-    for url, rels in urls.items():
+    for rels in urls.values():
         sources_only = [r for r in rels if r.startswith(SOURCES + "/")]
         if len(sources_only) > 1:
             errors.append(f"same source captured twice: {', '.join(sources_only)}")
