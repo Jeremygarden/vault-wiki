@@ -619,6 +619,16 @@ class SafetyTests(Base):
         self.assertIn("First.\n---\nSecond.", self.read("02_Areas/r.md"))
 
 
+class ShortSourceTests(Base):
+    def test_a_short_post_is_captured_only_when_declared_as_one(self):
+        source = self.tmp / "post.txt"
+        source.write_text("Kris: sell volatility only when it is rich.", "utf-8")
+        args = ["capture", "--title", "post", "--url", "https://x.com/k/status/1", "--text-file", source]
+        self.refused(*args)
+        made = json.loads(self.run_ok(*args, "--basis", "post").strip().splitlines()[-1])
+        self.assertEqual(parse_note(self.read(made["card"]))[0]["basis"], "post")
+
+
 class PackagingTests(unittest.TestCase):
     def test_reads_only_named_environment_variables(self):
         """Hermes blocks community skills that touch the whole environment."""
