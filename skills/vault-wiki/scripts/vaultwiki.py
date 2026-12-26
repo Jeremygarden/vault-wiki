@@ -493,16 +493,19 @@ def linked(vault, rel, note):
     return found - {None}
 
 
-def citers(vault, target):
-    """Notes that rest on `target`."""
-    return sorted(r for r, n in vault.notes.items()
-                  if r != target and not r.startswith((vault.system + "/", vault.snapshots + "/"))
-                  and target in linked(vault, r, n))
+def citations(vault):
+    """{note: the notes that rest on it}, built in one pass."""
+    found = {}
+    for rel, note in vault.notes.items():
+        if not rel.startswith((vault.system + "/", vault.snapshots + "/")):
+            for target in linked(vault, rel, note) - {rel}:
+                found.setdefault(target, set()).add(rel)
+    return {target: sorted(rels) for target, rels in found.items()}
 
 
 def cmd_status(vault, args):
     """For scripts: who owns each note now, and what rests on it."""
-    rows = []
+    rows, cited = [], citations(vault)
     for path in args.paths:
         rel = vault.rel(path)
         if not vault.path(rel).is_file():
@@ -512,7 +515,7 @@ def cmd_status(vault, args):
         rows.append({"note": rel, "status": note.status, "written_by_agent": vault.wrote_before(rel),
                      "unchanged": unchanged,
                      "agent_may_overwrite": unchanged and vault.writable(rel) and note.status == "draft",
-                     "cited_by": citers(vault, rel)})
+                     "cited_by": cited.get(rel, [])})
     print(json.dumps(rows, ensure_ascii=False))
     return 0
 
@@ -523,7 +526,7 @@ def cmd_retire(vault, args):
     note = vault.note(rel) if vault.writable(rel) and vault.path(rel).is_file() else None
     if not note or note.status != "draft" or not vault.untouched(rel):
         raise VaultError(f"{rel} is not an untouched AI draft; leave it to the human")
-    users = citers(vault, rel)
+    users = citations(vault).get(rel)
     if users:
         raise VaultError(f"{rel} is cited by {', '.join(users)}; retiring it would leave them unsupported")
     vault.write(rel, merge_note(vault.read_text(rel), {"status": "archived"}, note.body))
