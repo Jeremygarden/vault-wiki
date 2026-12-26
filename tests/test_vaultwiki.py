@@ -620,6 +620,12 @@ class SafetyTests(Base):
 
 
 class ShortSourceTests(Base):
+    def test_a_script_can_ask_which_folders_the_vault_uses(self):
+        found = json.loads(self.run_ok("settings"))
+        self.assertEqual((found["sources"], found["ai_writes"]), ("10_Sources", ["10_Sources", "03_Knowledge"]))
+        self.file("vault-wiki.md", "---\ntype: vaultwiki-settings\nsources: Cards\n---\n")
+        self.assertEqual(json.loads(self.run_ok("settings"))["sources"], "Cards")
+
     def test_a_short_post_is_captured_only_when_declared_as_one(self):
         source = self.tmp / "post.txt"
         source.write_text("Kris: sell volatility only when it is rich.", "utf-8")

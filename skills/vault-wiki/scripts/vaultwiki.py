@@ -503,6 +503,12 @@ def citations(vault):
     return {target: sorted(rels) for target, rels in found.items()}
 
 
+def cmd_settings(vault, args):
+    """For scripts: the folders this vault really uses."""
+    print(json.dumps({key: getattr(vault, key) for key in (*FOLDERS, "my_folders", "ai_writes")}, ensure_ascii=False))
+    return 0
+
+
 def cmd_status(vault, args):
     """For scripts: who owns each note now, and what rests on it."""
     rows, cited = [], citations(vault)
@@ -674,6 +680,7 @@ def build_parser():
     c = add("init", cmd_init, "create missing folders and rule files; never overwrites")
     c.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                    help="fit an existing vault, e.g. knowledge=Notes (only before vault-wiki.md exists)")
+    add("settings", cmd_settings, "for scripts: the vault's folder names (JSON)")
     c = add("status", cmd_status, "for scripts: may the agent overwrite a note, and what cites it (JSON)")
     c.add_argument("paths", nargs="+")
     c = add("retire", cmd_retire, "mark an unread, uncited draft archived so it leaves search and review")

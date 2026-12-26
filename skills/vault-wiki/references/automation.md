@@ -17,6 +17,8 @@ the script.
   shorter than 80 characters.
 - Keep `id`, `snapshot`, `content_sha` and `source_url` as `capture` set them. Frontmatter keys of
   your own are preserved.
+- Ask where things are with `VW settings` (JSON: `inbox`, `sources`, `knowledge`, `system`,
+  `snapshots`, `ai_writes`). Do not assume the default folder names.
 - `VW status <note>...` prints a JSON list with `status`, `written_by_agent`, `unchanged`,
   `agent_may_overwrite` and `cited_by`.
 - One writer at a time: do not let two jobs, or a job and a chat session, write together.
