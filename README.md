@@ -171,6 +171,7 @@ Run as `python3 skills/vault-wiki/scripts/vaultwiki.py --vault <vault> <command>
 | `propose NOTE --from DRAFT --reason R` | diff for a note that may not be overwritten |
 | `apply PROPOSAL --user-approved` / `reject PROPOSAL --reason R` | your decision |
 | `resolve-fix NOTE --line N --outcome O --reason R` | close a `[!fix]` request |
+| `settings` | JSON: the folder names this vault uses |
 | `status NOTE ...` | JSON: may the AI overwrite it, and what cites it |
 | `retire NOTE` | archive an unread, uncited draft in place |
 | `search TERMS [--topic T] [--status S]` | verified and human notes first |
