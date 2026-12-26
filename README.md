@@ -6,6 +6,8 @@ drafts and ask questions. Nothing the AI writes counts as yours until you mark i
 
 Inspired by [Andrej Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f).
 
+New here? Read the [introduction and technical overview](docs/OVERVIEW.md).
+
 ## The idea
 
 Asking an AI questions over a pile of documents makes it rediscover the same things every time.
