@@ -647,8 +647,9 @@ def cmd_index(vault, args):
 
 def find_vault():
     """$OBSIDIAN_VAULT_PATH, else the vault the current folder is inside."""
-    if os.environ.get("OBSIDIAN_VAULT_PATH"):
-        return os.environ["OBSIDIAN_VAULT_PATH"]
+    configured = os.environ.get("OBSIDIAN_VAULT_PATH")
+    if configured:
+        return configured
     here = Path.cwd()
     return next((str(f) for f in (here, *here.parents) if (f / SETTINGS).is_file() or (f / ".obsidian").is_dir()), None)
 

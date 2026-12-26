@@ -619,6 +619,13 @@ class SafetyTests(Base):
         self.assertIn("First.\n---\nSecond.", self.read("02_Areas/r.md"))
 
 
+class PackagingTests(unittest.TestCase):
+    def test_reads_only_named_environment_variables(self):
+        """Hermes blocks community skills that touch the whole environment."""
+        for script in SCRIPTS.glob("*.py"):
+            self.assertNotRegex(script.read_text("utf-8"), r"os\.environ\b(?!\.get\()", script.name)
+
+
 class FrontmatterTests(unittest.TestCase):
     def test_round_trip_and_hand_written_forms(self):
         meta = {"id": "20260101", "title": 'He said "no": #1', "topics": ["睡眠", "AI与技术"], "related": ["[[a|b]]"],
