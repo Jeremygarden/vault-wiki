@@ -106,6 +106,6 @@ in both languages.
 - The protections apply to writes made through the tool. An agent with file access can still
   edit files directly, and it sets the `--user-approved` flag itself. Keep the vault in git and
   read the diffs.
-- Tested on Linux. Not yet run on Windows.
+- Tests run on Linux, macOS and Windows in CI.
 - One writer at a time.
 - It does not fetch pages or transcripts, or run on a schedule. Your agent does that.

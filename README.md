@@ -206,8 +206,7 @@ transcripts is left to the agent's own tools.
 
 ## Limits
 
-- Tested on Linux. Paths, line endings and file names are handled for Windows, but it has not
-  been run there.
+- Tests run on Linux, macOS and Windows in CI. It has had little use with Obsidian on Windows.
 - One writer at a time. Parallel agents may fetch, not write.
 - A source over 900 KB must be split into parts before capture.
 - The frontmatter reader handles scalars and lists. Nested keys are preserved by proposals but
