@@ -2,6 +2,8 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,6 +36,9 @@ class Base(unittest.TestCase):
         self.tmp = Path(temp.name)
         self.root = self.tmp / "my vault 库"
         self.root.mkdir()
+        self.prepare()
+
+    def prepare(self):
         self.run_ok("init")
 
     def run_cli(self, *args):
@@ -170,15 +175,6 @@ class GuardTests(Base):
         self.refused("put", "03_Knowledge/z.md", "--from", new)
         self.assertFalse((self.root / "03_Knowledge/z.md").exists())
 
-    def test_collector_notes_count_as_agent_written(self):
-        meta = self.page(self.card, type="source")
-        self.file("10_Sources/from-feed.md", dump_note(meta, "old"))
-        self.refused("put", "10_Sources/from-feed.md", "--from", self.draft(meta, "new"))
-        sha = Vault(self.root).digest("10_Sources/from-feed.md")
-        self.file("90_System/state/ledger.json",
-                  json.dumps({"items": {"u": {"note": "10_Sources/from-feed.md", "sha": sha}}}))
-        self.run_ok("put", "10_Sources/from-feed.md", "--from", self.draft(meta, "new"))
-
 
 class ProposalTests(Base):
     def setUp(self):
@@ -306,9 +302,7 @@ class VaultTests(Base):
                                    "```bash\nif [[ -f x ]]; then :; fi\n```\n`[[not a link]]`\n")
         self.run_ok("lint")
         self.file("02_Areas/n.md", "[[nowhere]]\n")
-        code, output = self.run_cli("lint")
-        self.assertEqual(code, 1)
-        self.assertIn("broken link [[nowhere]]", output)
+        self.assertIn("broken link [[nowhere]]", self.run_ok("lint"))
 
     def test_index_links_do_not_hide_orphans(self):
         card = self.capture()["card"]
@@ -369,6 +363,260 @@ class VaultTests(Base):
         self.file("90_System/agent-rules.md", "mine")
         self.run_ok("init")
         self.assertEqual(self.read("90_System/agent-rules.md"), "mine")
+
+
+class CustomLayoutTests(Base):
+    LAYOUT = ("--set", "inbox=Inbox", "--set", "sources=Refs", "--set", "knowledge=Wiki", "--set", "system=_system",
+              "--set", "snapshots=Attic/originals", "--set", "my_folders=Projects")
+
+    def prepare(self):
+        self.run_ok("init", *self.LAYOUT)
+
+    def test_everything_lands_in_the_configured_folders(self):
+        made = self.capture()
+        self.assertTrue(made["card"].startswith("Refs/"), made)
+        self.assertTrue(made["snapshot"].startswith("Attic/originals/"), made)
+        self.run_ok("put", "Wiki/sleep.md", "--from", self.draft(self.page(made["card"]), "170% higher risk."))
+        self.run_ok("lint")
+        self.run_ok("index")
+        self.assertIn("[[Wiki/sleep|", self.read("_system/wiki-index.md"))
+        self.assertTrue((self.root / "_system/state/wiki-ledger.json").exists())
+        self.assertIn("`Wiki`", self.read("_system/agent-rules.md"))
+        for default in ("00_Inbox", "03_Knowledge", "10_Sources", "90_System", "99_Archive", "01_Projects"):
+            self.assertFalse((self.root / default).exists(), default)
+
+    def test_init_will_not_change_existing_settings(self):
+        self.assertIn("vault-wiki.md", self.refused("init", "--set", "knowledge=Other"))
+        self.run_ok("init")
+
+
+class SettingsTests(Base):
+    def settings(self, **values):
+        lines = ["---", "type: vaultwiki-settings"]
+        for key, value in values.items():
+            if isinstance(value, list):
+                lines += [f"{key}:"] + [f"  - {item}" for item in value]
+            else:
+                lines.append(f"{key}: {value}")
+        self.file("vault-wiki.md", "\n".join(lines + ["---", ""]))
+
+    def test_init_writes_the_defaults_for_the_human_to_edit(self):
+        meta, _ = parse_note(self.read("vault-wiki.md"))
+        self.assertEqual((meta["knowledge"], meta["ai_writes"]), ("03_Knowledge", ["sources", "knowledge"]))
+
+    def test_unsafe_or_misspelled_settings_are_refused(self):
+        for values in ({"knowledge": "../out"}, {"knowlege": "Wiki"}, {"ai_writes": ["90_System"]},
+                       {"ai_writes": ["."]}, {"system": "/etc"}, {"sources": "99_Archive/clippings"}):
+            self.settings(**values)
+            self.refused("review")
+
+    def test_a_list_where_one_folder_belongs_is_refused(self):
+        self.settings(knowledge=["a", "b"])
+        self.refused("review")
+
+    def test_an_emptied_permission_list_grants_nothing_extra(self):
+        card = self.capture()["card"]
+        self.file("vault-wiki.md", "---\nai_writes:\n---\n")
+        self.refused("put", "03_Knowledge/x.md", "--from", self.draft(self.page(card), "x"))
+
+    def test_renaming_a_folder_keeps_its_permission(self):
+        self.settings(knowledge="Wiki", ai_writes=["sources", "knowledge"])
+        card = self.capture()["card"]
+        self.run_ok("put", "Wiki/x.md", "--from", self.draft(self.page(card), "x"))
+
+    def test_a_heading_typed_with_hashes_still_protects(self):
+        card = self.capture()["card"]
+        self.settings(my_headings=['"## Reflections"'])
+        mine = self.draft(self.page(card), "x\n\n## Reflections\nI agree.\n")
+        self.refused("put", "03_Knowledge/x.md", "--from", mine)
+
+    def test_settings_cannot_be_proposed_under_another_capitalisation(self):
+        self.file("Vault-Wiki.md", self.read("vault-wiki.md"))  # one file on Windows and macOS
+        self.refused("propose", "Vault-Wiki.md", "--from", self.draft({"status": "draft"}, "x"), "--reason", "r")
+
+    def test_ai_can_be_kept_out_of_knowledge(self):
+        card = self.capture()["card"]
+        self.settings(ai_writes=["10_Sources"])
+        self.refused("put", "03_Knowledge/x.md", "--from", self.draft(self.page(card), "x"))
+
+    def test_ai_may_draft_in_my_folder_without_touching_my_files(self):
+        self.settings(ai_writes=["10_Sources", "03_Knowledge", "01_Projects"])
+        self.file("01_Projects/mine.md", "my words\n")
+        draft = self.draft({"id": "1", "title": "Article", "type": "project", "status": "draft"}, "An outline.")
+        self.run_ok("put", "01_Projects/outline.md", "--from", draft)
+        self.refused("put", "01_Projects/mine.md", "--from", draft)
+        self.assertEqual(self.read("01_Projects/mine.md"), "my words\n")
+
+    def test_a_writing_draft_with_unsupported_figures_is_flagged(self):
+        self.settings(ai_writes=["01_Projects"])
+        draft = self.draft({"id": "1", "title": "A", "type": "project", "status": "draft"}, "Risk rose 45%.")
+        code, output = self.run_cli("put", "01_Projects/a.md", "--from", draft)
+        self.assertEqual(code, 1, output)
+        self.assertIn("number: 45%", output)
+
+    def test_the_agent_cannot_propose_new_permissions(self):
+        new = self.draft({"status": "draft"}, "more folders please")
+        self.refused("propose", "vault-wiki.md", "--from", new, "--reason", "r")
+
+    def test_my_own_heading_is_protected(self):
+        card = self.capture()["card"]
+        self.settings(my_headings=["Reflections"])
+        mine = self.draft(self.page(card), "x\n\n## Reflections\nI agree.\n")
+        self.refused("put", "03_Knowledge/x.md", "--from", mine)
+        self.run_ok("put", "03_Knowledge/x.md", "--from", self.draft(self.page(card), "x"))
+        self.assertIn("## Reflections", self.read("03_Knowledge/x.md"))
+
+
+class DecouplingTests(Base):
+    def test_only_its_own_record_says_what_the_agent_wrote(self):
+        self.file("10_Sources/other.md", "---\nstatus: draft\n---\nold\n")
+        sha = Vault(self.root).digest("10_Sources/other.md")
+        self.file("90_System/state/ledger.json", json.dumps({"items": {"u": {"note": "10_Sources/other.md", "sha": sha}}}))
+        meta = {"id": "1", "title": "t", "type": "source", "status": "draft"}
+        self.refused("put", "10_Sources/other.md", "--from", self.draft(meta, "new"))
+
+    def test_a_source_deleted_with_its_snapshot_stays_deleted(self):
+        made = self.capture()
+        (self.root / made["card"]).unlink()
+        (self.root / made["snapshot"]).unlink()
+        args = ["capture", "--url", "https://example.com/sleep", "--title", "t", "--text-file", self.tmp / "source.txt"]
+        self.assertIn("deleted", self.refused(*args))
+        self.run_ok(*args, "--again")
+
+
+class TemplatePromptTests(Base):
+    PROMPTS = "## 我的思考与反驳（人类专属区）\n- [ ] 待验证问题：\n- 我的实际场景判断：\n"
+
+    def setUp(self):
+        super().setUp()
+        self.card = self.capture()["card"]
+        self.file("90_System/templates/mine.md", "---\ntype: permanent\n---\n\n## 核心结论\n\n" + self.PROMPTS)
+
+    def test_empty_prompts_from_a_template_are_not_my_words(self):
+        body = "170% higher risk.\n\n" + self.PROMPTS
+        self.run_ok("put", "03_Knowledge/x.md", "--from", self.draft(self.page(self.card), body))
+        self.run_ok("put", "03_Knowledge/x.md", "--from", self.draft(self.page(self.card), "1,234.\n\n" + self.PROMPTS))
+
+    def test_a_filled_prompt_is_refused(self):
+        body = "x\n\n" + self.PROMPTS.replace("判断：", "判断：很适合我")
+        self.refused("put", "03_Knowledge/x.md", "--from", self.draft(self.page(self.card), body))
+
+
+class LibraryTests(Base):
+    def test_finished_work_in_the_archive_is_still_found(self):
+        self.file("99_Archive/router.md", "---\ntitle: 路由器选购\nstatus: verified\n---\nFlint\n")
+        self.assertIn("99_Archive/router.md", self.run_ok("search", "路由器"))
+
+    def test_only_a_retired_draft_is_hidden_not_what_i_archived_myself(self):
+        card = self.capture()["card"]
+        self.run_ok("retire", card)
+        self.assertNotIn(card, self.run_cli("search", "Sleep")[1])
+        self.assertIn(card, self.run_ok("search", "Sleep", "--raw"))
+        self.file(card, self.read(card) + "I want to keep this.\n")
+        self.file("03_Knowledge/z.md", "---\ntitle: Sleep\nstatus: draft\n---\nSleep\n")
+        lines = self.run_ok("search", "Sleep").splitlines()
+        self.assertTrue(lines[-1].startswith(f"[archived] {card}"), lines)
+
+    def test_my_own_statuses_do_not_rank_below_ai_drafts(self):
+        self.file("03_Knowledge/a.md", "---\ntitle: espresso\nstatus: draft\nai_processed: true\n---\nespresso\n")
+        self.file("03_Knowledge/b.md", "---\ntitle: espresso\nstatus: evergreen\n---\nespresso\n")
+        self.assertIn("03_Knowledge/b.md", self.run_ok("search", "espresso").splitlines()[0])
+
+    def test_a_proposal_cannot_relabel_my_note_as_ai_written(self):
+        self.file("02_Areas/n.md", "---\nstatus: verified\n---\nold\n")
+        new = self.draft({"status": "draft", "ai_processed": True}, "new")
+        output = self.run_ok("propose", "02_Areas/n.md", "--from", new, "--reason", "r")
+        self.run_ok("apply", output.split("proposal: ")[1].split(" (")[0], "--user-approved")
+        self.assertNotIn("ai_processed", self.read("02_Areas/n.md"))
+
+    def test_a_markdown_link_is_a_citation_too(self):
+        card = self.capture()["card"]
+        encoded = card.replace(" ", "%20")
+        for link in (f"[s](../{encoded})", f"[s](<{card}>)", f'[s]({encoded}#part "title")'):
+            self.file("02_Areas/person.md", link + "\n")
+            self.assertIn("cited by 02_Areas/person.md", self.refused("retire", card), link)
+
+    def test_snapshot_links_back_to_its_card(self):
+        made = self.capture()
+        meta, _ = parse_note(self.read(made["snapshot"]))
+        self.assertEqual(meta["card"], f"[[{made['card'][:-3]}]]")
+
+    def test_status_tells_a_script_what_it_may_do(self):
+        card = self.capture()["card"]
+
+        def status():
+            return json.loads(self.run_ok("status", card))[0]
+
+        self.assertEqual(status(), {"note": card, "status": "draft", "written_by_agent": True, "unchanged": True,
+                                    "agent_may_overwrite": True, "cited_by": []})
+        self.run_ok("put", "03_Knowledge/p.md", "--from", self.draft(self.page(card), "170%."))
+        self.assertEqual(status()["cited_by"], ["03_Knowledge/p.md"])
+        self.file(card, self.read(card) + "mine\n")
+        self.assertEqual((status()["unchanged"], status()["agent_may_overwrite"]), (False, False))
+
+    def test_retire_sets_aside_only_an_unread_uncited_draft(self):
+        card = self.capture()["card"]
+        self.run_ok("put", "03_Knowledge/p.md", "--from", self.draft(self.page(card), "170%."))
+        self.assertIn("cited by 03_Knowledge/p.md", self.refused("retire", card))
+        (self.root / "03_Knowledge/p.md").unlink()
+        self.run_ok("retire", card)
+        self.assertEqual(parse_note(self.read(card))[0]["status"], "archived")
+        self.assertNotIn(card, self.run_cli("search", "Sleep")[1])
+        other = self.capture("https://example.com/b", SOURCE + "more", "Second")["card"]
+        self.file(other, self.read(other) + "my remark\n")
+        self.refused("retire", other)
+
+    def test_lint_does_not_fail_an_existing_vault_for_my_own_notes(self):
+        self.file("03_Knowledge/old.md", "no frontmatter, [[nowhere]]\n")
+        self.file("02_Areas/todo.md", "---\nstatus: done\n---\n[[nowhere either]]\n")
+        output = self.run_ok("lint")
+        self.assertIn("broken link [[nowhere]]", output)
+        self.assertNotIn("unknown status", output)
+        self.file("10_Sources/ai.md", "---\nai_processed: true\n---\n[[gone]]\n")
+        code, output = self.run_cli("lint")
+        self.assertEqual(code, 1, output)
+        self.assertIn("frontmatter is missing", output)
+
+    def test_vault_is_found_from_a_folder_inside_it(self):
+        self.file("02_Areas/n.md", "x\n")
+        env = {k: v for k, v in os.environ.items() if k != "OBSIDIAN_VAULT_PATH"}
+        done = subprocess.run([sys.executable, str(SCRIPTS / "vaultwiki.py"), "review"], cwd=self.root / "02_Areas",
+                              check=False, env=env, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
+class SafetyTests(Base):
+    def test_a_settings_file_that_cannot_be_read_grants_nothing(self):
+        card = self.capture()["card"]
+        good = "---\ntype: vaultwiki-settings\nai_writes: []\n---\n"
+        self.file("vault-wiki.md", good)
+        self.refused("put", "03_Knowledge/x.md", "--from", self.draft(self.page(card), "x"))
+        for text in (good[:-4], "ai_writes: []\n", "", good.replace("ai_writes: []", "ai_writes:[]"),
+                     good.replace("ai_writes: []", "  ai_writes: []"), good.replace("type: vaultwiki-settings\n", ""),
+                     good.replace("ai_writes: []", "ai_writes: [sources,\n knowledge]")):
+            self.file("vault-wiki.md", text)
+            self.refused("put", "03_Knowledge/x.md", "--from", self.draft(self.page(card), "x"))
+        self.assertFalse((self.root / "03_Knowledge/x.md").exists())
+
+    def test_underlined_headings_protect_my_words_too(self):
+        for underline in ("===========", "-----------"):
+            self.file("02_Areas/p.md", f"---\nstatus: verified\n---\n\nOld.\n\nMy thinking\n{underline}\nKeep me.\n")
+            new = self.draft({"status": "draft"}, "New.")
+            output = self.run_ok("propose", "02_Areas/p.md", "--from", new, "--reason", "r")
+            self.run_ok("apply", output.split("proposal: ")[1].split(" (")[0], "--user-approved")
+            self.assertIn(f"My thinking\n{underline}\nKeep me.", self.read("02_Areas/p.md"))
+
+    def test_the_agent_cannot_write_under_an_underlined_heading(self):
+        card = self.capture()["card"]
+        body = "x\n\nMy thinking\n===\nI agree.\n"
+        self.refused("put", "03_Knowledge/x.md", "--from", self.draft(self.page(card), body))
+
+    def test_a_rule_inside_my_section_does_not_cut_it_short(self):
+        self.file("02_Areas/r.md", "---\nstatus: verified\n---\n\n## My thinking\nFirst.\n---\nSecond.\n")
+        new = self.draft({"status": "draft"}, "New.")
+        output = self.run_ok("propose", "02_Areas/r.md", "--from", new, "--reason", "r")
+        self.run_ok("apply", output.split("proposal: ")[1].split(" (")[0], "--user-approved")
+        self.assertIn("First.\n---\nSecond.", self.read("02_Areas/r.md"))
 
 
 class FrontmatterTests(unittest.TestCase):

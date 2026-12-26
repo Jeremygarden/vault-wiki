@@ -30,8 +30,7 @@ flowchart LR
 
 ## Vault layout
 
-Five flat folders for your work, plus one for AI source cards and one for the system.
-Folders say who owns a note; frontmatter and links say what it is about.
+Folders say who owns a note; frontmatter and links say what it is about. These are the defaults:
 
 | Folder | Holds | AI may |
 |---|---|---|
@@ -40,12 +39,15 @@ Folders say who owns a note; frontmatter and links say what it is about.
 | `02_Areas` | long-term responsibilities | read, propose |
 | `03_Knowledge` | one idea per page, compiled from sources | write drafts, propose |
 | `10_Sources` | one card per source, with quotes | write drafts |
-| `99_Archive` | original text snapshots, finished material | add snapshots |
+| `99_Archive/clippings` | original text of each source | add |
 | `90_System` | your rules, topic list, index, log, proposals | index, log, proposals |
+
+Your vault can look different. `vault-wiki.md` at its root names each folder, lists where the AI
+may write, and the headings only you write under. You edit it; the AI cannot through the tool.
 
 Rule files you edit:
 
-- `90_System/agent-rules.md`: the schema of *your* vault. It overrides the skill.
+- `90_System/agent-rules.md`: how *your* vault works. It overrides the skill.
 - `90_System/vocabulary.md`: the only topic words allowed. Keeps `sleep`, `Sleep` and
   `sleeping` from becoming three topics.
 
@@ -62,19 +64,31 @@ hermes config set skills.config.vault_wiki.path /path/to/your/vault
 
 Hermes may warn that this key is not recognized. It is a skill setting and is saved anyway.
 
-**Claude Code, Codex and other agents that read `SKILL.md`**
+**Claude Code, Codex and other agents**
 
-Copy `skills/vault-wiki/` into the agent's skills folder and set `OBSIDIAN_VAULT_PATH`.
-Where `SKILL.md` says `${HERMES_SKILL_DIR}`, the agent should use the skill folder's path.
+```bash
+npx skills add Jeremygarden/vault-wiki
+```
+
+Or copy `skills/vault-wiki/` into the agent's skills folder. Open the agent inside your vault, or
+set `OBSIDIAN_VAULT_PATH`.
 
 ## First use
 
 1. Put the vault under git if it is not already. It is your undo button.
-2. Tell the agent: *"set up my vault for the wiki"*. `init` creates only what is missing and
-   never overwrites a file.
-3. Fill in `90_System/vocabulary.md` (15 to 20 topics) and the scope in `agent-rules.md`.
+2. Tell the agent: *"set up my vault for the wiki"*. It looks at your folders, asks how to use
+   them, and runs `init`, which creates only what is missing and never overwrites a file.
+3. Fill in `vocabulary.md` (15 to 20 topics) and the scope in `agent-rules.md`.
 4. Give it one source: *"add this to my wiki: https://..."*. Read the result and correct the
    rules until you like it.
+
+An existing vault with its own names:
+
+```bash
+vaultwiki.py init --set knowledge=Notes --set my_folders=Projects,Journal
+```
+
+Your notes stay where they are. `lint` treats problems in them as warnings, not errors.
 
 ## Everyday use
 
@@ -103,6 +117,13 @@ Write this anywhere in a note and say "review":
 The agent checks the source, fixes it (or explains why not) and leaves
 `[!done]` with the outcome.
 
+## Scripts and scheduled jobs
+
+A collector or cron job uses the same commands as the agent (`capture`, `put`, `retire`,
+`status`), so it gets the same protections. See
+[automation](skills/vault-wiki/references/automation.md). The skill ships no collector or
+scheduler of its own.
+
 ## What protects your notes
 
 The agent writes notes through one tool, `vaultwiki.py`, which refuses rather than trusts.
@@ -112,6 +133,7 @@ The agent writes notes through one tool, `vaultwiki.py`, which refuses rather th
 | Never overwrite a verified note | `put` refuses; only a proposal is possible |
 | Never overwrite a note you wrote or edited | `put` compares a hash of what the agent last wrote |
 | Never write in your "My thinking" section | refused on `put` and `propose`; kept on `apply` |
+| Write only where you allow | `put` accepts only the `ai_writes` folders; settings cannot be proposed |
 | Never set `verified` | `put` accepts only `draft`; `propose` ignores status |
 | Deleted drafts stay deleted | `capture` and `put` refuse to recreate them |
 | Change a protected note only with your yes | `apply` needs `--user-approved` and an unchanged target |
@@ -143,12 +165,14 @@ Run as `python3 skills/vault-wiki/scripts/vaultwiki.py --vault <vault> <command>
 
 | Command | Does |
 |---|---|
-| `init` | create missing folders and rule files |
+| `init [--set K=V]` | create missing folders, settings and rule files |
 | `capture --title T --text-file F [--url U]` | save a snapshot and an empty draft card; refuses duplicates |
 | `put NOTE --from DRAFT` | write a draft note, then check its claims |
 | `propose NOTE --from DRAFT --reason R` | diff for a note that may not be overwritten |
 | `apply PROPOSAL --user-approved` / `reject PROPOSAL --reason R` | your decision |
 | `resolve-fix NOTE --line N --outcome O --reason R` | close a `[!fix]` request |
+| `status NOTE ...` | JSON: may the AI overwrite it, and what cites it |
+| `retire NOTE` | archive an unread, uncited draft in place |
 | `search TERMS [--topic T] [--status S]` | verified and human notes first |
 | `check [NOTE ...] [--all]` | claims against sources |
 | `review` | everything waiting for a decision |
@@ -176,7 +200,7 @@ repository with the Obsidian Git plugin works well. Add `* text=auto eol=lf` to
 
 ## Not included, on purpose
 
-No database, embeddings, web app or scheduler. Markdown, links and a generated index are enough
+No database, embeddings, web app, collector or scheduler. Markdown, links and a generated index are enough
 for hundreds of pages, and scheduling belongs to your agent. Fetching pages, PDFs and video
 transcripts is left to the agent's own tools.
 

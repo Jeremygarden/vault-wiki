@@ -13,12 +13,14 @@ These rules override the skill.
 ## Who writes where
 | Folder | Owner | AI may |
 |---|---|---|
-| 00_Inbox | human | read |
-| 01_Projects, 02_Areas | human | read; propose changes |
-| 03_Knowledge | shared | write drafts; propose changes to verified or edited pages |
-| 10_Sources | AI | write drafts |
-| 99_Archive/clippings | AI | add snapshots, never change them |
-| 90_System | human sets rules | index, log, proposals, state |
+| `00_Inbox` | human | read |
+| `01_Projects`, `02_Areas` | human | read; propose changes |
+| `03_Knowledge` | shared | write drafts; propose changes to verified or edited pages |
+| `10_Sources` | AI | write drafts |
+| `99_Archive/clippings` | AI | add snapshots, never change them |
+| `90_System` | human sets rules | index, log, proposals, state |
+
+What the tool enforces (folders the AI may write to, your own headings) is set in `vault-wiki.md`.
 
 ## Review
 - AI notes are `status: draft`. Only the human sets `verified`.

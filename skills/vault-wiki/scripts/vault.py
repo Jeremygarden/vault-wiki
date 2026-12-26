@@ -10,24 +10,29 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-INBOX = "00_Inbox"
-KNOWLEDGE = "03_Knowledge"
-SOURCES = "10_Sources"
-SYSTEM = "90_System"
-CLIPPINGS = "99_Archive/clippings"
-PROPOSALS = "90_System/proposals"
-INDEX = "90_System/wiki-index.md"
-LEDGER = "90_System/state/wiki-ledger.json"
-OTHER_LEDGER = "90_System/state/ledger.json"  # a feed collector may keep its own hashes here
+SETTINGS = "vault-wiki.md"  # at the vault root: where things live and what the AI may write
+DEFAULTS = {
+    "inbox": "00_Inbox",
+    "sources": "10_Sources",
+    "knowledge": "03_Knowledge",
+    "system": "90_System",
+    "snapshots": "99_Archive/clippings",
+    "my_folders": ["01_Projects", "02_Areas"],
+    "ai_writes": ["sources", "knowledge"],
+    "my_headings": ["我的思考与反驳（人类专属区） / My thinking", "我的思考", "My thinking", "My notes"],
+    "reference_headings": ["外部参考", "References", "See also", "Sources"],
+}
+FOLDERS = ("inbox", "sources", "knowledge", "system", "snapshots")
+OBSIDIAN_PROPERTIES = {"type", "title", "tags", "aliases", "cssclasses"}  # Obsidian may add these
 SKIP_DIRS = {".git", ".obsidian", ".trash", "node_modules", "__pycache__"}
-AGENT_DIRS = (SOURCES, KNOWLEDGE)
-HUMAN_HEADINGS = ("我的思考", "my thinking", "my notes")
-
 FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)\n(?:---|\.\.\.)[ \t]*(?:\n|\Z)", re.S)
 FENCE = re.compile(r"^[ \t]{0,3}(?:>[ \t]?)*[ \t]{0,3}(`{3,}|~{3,})(.*)$")
 INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+\1")
 WIKILINK = re.compile(r"(?<!\\)\[\[([^\[\]\n]+?)\]\]")
 HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+UNDERLINE = re.compile(r"^[ \t]{0,3}(=+|-+)[ \t]*$")  # under a line, this makes it a heading too
+BLOCK_START = re.compile(r"^\s*(?:[-*+]\s|>|\||#{1,6}\s|\d+[.)]\s)")
+SETTING_LINE = re.compile(r"^(?:[A-Za-z_][\w-]*[ \t]*:(?:[ \t]+.*)?|[ \t]*-(?:[ \t]+.*)?|[ \t]*#.*|[ \t]*)$")
 
 
 class VaultError(Exception):
@@ -188,20 +193,37 @@ def body_links(body):
     return [name for name in (link_name(m) for m in WIKILINK.findall(prose(body))) if name]
 
 
+def heading_at(lines, at):
+    """(level, title, underlined) if line `at` is a heading: '## x', or text underlined with = or -."""
+    marked = HEADING.match(lines[at])
+    if marked:
+        return len(marked.group(1)), marked.group(2).strip(), False
+    under = UNDERLINE.match(lines[at + 1]) if at + 1 < len(lines) else None
+    if under and lines[at].strip() and not BLOCK_START.match(lines[at]) and not UNDERLINE.match(lines[at]):
+        return 1 if under.group(1)[0] == "=" else 2, lines[at].strip(), True
+    return None
+
+
 def section_spans(body, needles, prefix=False):
-    """[(first line, end line)] of sections whose heading contains (or starts with) a needle."""
+    """[(first line, end line)] of sections whose heading contains (or starts with) a needle.
+
+    A section opened by '## x' ends only at another '#' heading: a '---' rule typed right under a
+    paragraph also reads as a heading, and must not cut the human's section short.
+    """
     lines = strip_fences(body).split("\n")
+    needles = [needle.lower() for needle in needles]
     spans, start = [], 0
     while start < len(lines):
-        heading = HEADING.match(lines[start])
-        title = heading.group(2).strip().lower() if heading else ""
+        heading = heading_at(lines, start)
+        title = heading[1].lower() if heading else ""
         if not (heading and any(title.startswith(n) if prefix else n in title for n in needles)):
             start += 1
             continue
-        end = start + 1
+        level, _, underlined = heading
+        end = start + (2 if underlined else 1)
         while end < len(lines):
-            other = HEADING.match(lines[end])
-            if other and len(other.group(1)) <= len(heading.group(1)):
+            other = heading_at(lines, end)
+            if other and other[0] <= level and (underlined or not other[2]):
                 break
             end += 1
         spans.append((start, end))
@@ -209,21 +231,22 @@ def section_spans(body, needles, prefix=False):
     return spans
 
 
-def human_text(body):
-    """What sits under the human-only headings, ignoring blank lines and empty checkboxes."""
+def human_text(body, headings):
+    """What sits under the human-only headings, ignoring blank lines, rules and empty checkboxes."""
     lines = body.split("\n")
-    return "\n".join(line.rstrip() for start, end in section_spans(body, HUMAN_HEADINGS)
-                     for line in lines[start + 1:end] if line.strip() not in ("", "-", "- [ ]"))
+    return "\n".join(line.rstrip() for start, end in section_spans(body, headings)
+                     for line in lines[start + 1:end]
+                     if line.strip() not in ("", "-", "- [ ]") and not UNDERLINE.match(line))
 
 
-def keep_human(old_body, new_body):
+def keep_human(old_body, new_body, headings):
     """`new_body` with its human-only sections replaced by those of `old_body`."""
     old_lines = old_body.split("\n")
-    kept = [line for start, end in section_spans(old_body, HUMAN_HEADINGS) for line in old_lines[start:end]]
+    kept = [line for start, end in section_spans(old_body, headings) for line in old_lines[start:end]]
     if not kept:
         return new_body
     lines = new_body.split("\n")
-    spans = section_spans(new_body, HUMAN_HEADINGS)
+    spans = section_spans(new_body, headings)
     at = spans[0][0] if spans else len(lines)
     for start, end in reversed(spans):
         del lines[start:end]
@@ -285,6 +308,57 @@ def safe_name(text, limit=60):
     return text.strip(" .") or "untitled"
 
 
+# ---------------------------------------------------------------- settings
+
+def read_settings(path):
+    """The settings as written. Anything not plainly readable is refused: guessing would grant permissions."""
+    text = clean_newlines(path.read_text("utf-8", errors="replace"))
+    match, meta = FRONTMATTER.match(text), parse_note(text)[0]
+    if not match or meta.get("type") != "vaultwiki-settings":
+        raise VaultError(f"{SETTINGS}: needs a complete `---` block with `type: vaultwiki-settings`. "
+                         "The human fixes or deletes it")
+    for line in match.group(1).split("\n"):
+        if not SETTING_LINE.match(line):
+            raise VaultError(f"{SETTINGS}: cannot read the line '{line.strip()}'. Write `key: value` or `  - item`")
+    return meta
+
+
+def _folder(value, key):
+    """A plain folder path inside the vault, or a refusal."""
+    text = value.strip().replace("\\", "/") if isinstance(value, str) else ""
+    parts = text.rstrip("/").split("/")
+    if text.startswith("/") or set(text) & set(':*?"<>|[]') or \
+            any(p.startswith(".") or p in SKIP_DIRS or not p for p in parts):
+        raise VaultError(f"{SETTINGS}: `{key}` must name a folder inside the vault, not '{value}'")
+    return "/".join(parts)
+
+
+def _overlap(one, other):
+    one, other = one.casefold() + "/", other.casefold() + "/"
+    return one.startswith(other) or other.startswith(one)
+
+
+def resolve_settings(meta):
+    """Defaults plus what the human set. Refuses anything misspelled or unsafe."""
+    unknown = sorted(set(meta) - set(DEFAULTS) - OBSIDIAN_PROPERTIES)
+    if unknown:
+        raise VaultError(f"{SETTINGS}: unknown setting(s) {', '.join(unknown)}. Known: {', '.join(DEFAULTS)}")
+    found = {key: _folder(meta.get(key) or DEFAULTS[key], key) for key in FOLDERS}
+    found["my_folders"] = [_folder(v, "my_folders") for v in as_list(meta.get("my_folders", DEFAULTS["my_folders"]))]
+    for key in ("my_headings", "reference_headings"):
+        words = [str(v).strip().lstrip("#").strip() for v in as_list(meta.get(key))]
+        found[key] = [w for w in words if w] or DEFAULTS[key]
+    named = as_list(meta.get("ai_writes")) if "ai_writes" in meta else DEFAULTS["ai_writes"]
+    # "sources" and "knowledge" follow those settings, so renaming a folder keeps its permission
+    extra = [found[v] if v in ("sources", "knowledge") else _folder(v, "ai_writes") for v in named]
+    found["ai_writes"] = list(dict.fromkeys([found["sources"], *extra]))  # cards are always the agent's
+    for folder in found["ai_writes"]:
+        for guarded in ("system", "snapshots"):
+            if _overlap(folder, found[guarded]):
+                raise VaultError(f"{SETTINGS}: the AI may not write to '{folder}': it overlaps `{guarded}`")
+    return found
+
+
 # ---------------------------------------------------------------- vault
 
 @dataclass
@@ -316,6 +390,16 @@ class Vault:
             raise VaultError(f"vault folder not found: {self.root}")
         self._notes = None
         self._links = None
+        settings = self.root / SETTINGS
+        found = resolve_settings(read_settings(settings) if settings.exists() else {})
+        for key, value in found.items():
+            setattr(self, key, value)  # inbox, sources, knowledge, system, snapshots and the lists
+        self.proposals = f"{self.system}/proposals"
+        self.index = f"{self.system}/wiki-index.md"
+        self.ledger = f"{self.system}/state/wiki-ledger.json"
+
+    def writable(self, rel):
+        return rel.startswith(tuple(folder + "/" for folder in self.ai_writes))
 
     def path(self, rel):
         target = (self.root / rel).resolve()
@@ -359,7 +443,7 @@ class Vault:
 
     def topics(self):
         """The controlled vocabulary, or an empty list when the vault has none."""
-        rel = f"{SYSTEM}/vocabulary.md"
+        rel = f"{self.system}/vocabulary.md"
         if not self.path(rel).exists():
             return []
         return [str(t) for t in as_list(self.note(rel).meta.get("allowed_topics"))]
@@ -397,30 +481,30 @@ class Vault:
             raise VaultError(f"{rel} is not valid JSON ({error}); fix it before writing") from error
         return data if isinstance(data, dict) else {}
 
-    def record(self, rel):
-        ledger = self._json(LEDGER)
+    def record(self, rel, **sources):
+        """Remember what the agent wrote and, for a capture, the source it came from."""
+        ledger = self.written()
         ledger[rel] = self.digest(rel)
-        self.write(LEDGER, json.dumps(ledger, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+        ledger.update({f"{kind}:{value}": rel for kind, value in sources.items() if value})
+        self.write(self.ledger, json.dumps(ledger, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
 
-    def feed_items(self):
-        """Entries of a feed collector's ledger, keyed by source URL."""
-        items = self._json(OTHER_LEDGER).get("items", {})
-        return items if isinstance(items, dict) else {}
+    def written(self):
+        return self._json(self.ledger)
+
+    def captured(self, url, content_sha):
+        ledger = self.written()
+        return f"url:{url}" in ledger or f"content:{content_sha}" in ledger
 
     def wrote_before(self, rel):
-        return rel in self._json(LEDGER)
+        return rel in self.written()
 
     def untouched(self, rel):
-        """True only if an agent wrote this file and nobody has changed it since."""
-        current = self.digest(rel)
-        if self._json(LEDGER).get(rel) == current:
-            return True
-        return any(isinstance(e, dict) and e.get("note") == rel and e.get("sha") == current
-                   for e in self.feed_items().values())
+        """True only if the agent wrote this file and nobody has changed it since."""
+        return self.written().get(rel) == self.digest(rel)
 
     def log(self, operation, detail):
         now = datetime.now()
-        rel = f"{SYSTEM}/log/{now:%Y-%m}.md"
+        rel = f"{self.system}/log/{now:%Y-%m}.md"
         old = self.read_text(rel) if self.path(rel).exists() else f"---\ntype: system\n---\n# Log {now:%Y-%m}\n"
         detail = re.sub(r"\s+", " ", detail).strip()
         self.write(rel, old.rstrip("\n") + f"\n\n## [{now:%Y-%m-%d %H:%M}] {operation} | {detail}\n")

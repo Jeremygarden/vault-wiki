@@ -55,3 +55,29 @@ After `resolve-fix` the callout reads `[!done]` with the outcome under it.
 
 `90_System/proposals/<id>-<page>.md` holds the reason, evidence warnings and a diff;
 `.new.txt` beside it holds the full proposed text. Status: open, accepted or rejected.
+
+## Settings: `vault-wiki.md`
+
+At the vault root, written by `init`, changed only by the human. Missing keys take the default.
+Misspelled keys and unsafe folders are refused.
+
+```yaml
+---
+type: vaultwiki-settings
+inbox: 00_Inbox
+sources: 10_Sources
+knowledge: 03_Knowledge
+system: 90_System
+snapshots: 99_Archive/clippings
+my_folders: [01_Projects, 02_Areas]
+ai_writes: [sources, knowledge]         # setting names or folders; sources is always included
+my_headings: ["我的思考与反驳（人类专属区） / My thinking", 我的思考, My thinking, My notes]
+reference_headings: [外部参考, References, See also, Sources]   # not fact-checked
+---
+```
+
+`ai_writes` may not overlap the system or snapshot folders. A settings file that cannot be read
+in full (a missing `---`, an indented or misspelled key, a list broken across lines) stops every
+command, so that a typo never grants more than you meant. The first of `my_headings` is added to
+new notes; underlined headings count too. Empty prompts that a vault template places under that
+heading do not count as the human's words.

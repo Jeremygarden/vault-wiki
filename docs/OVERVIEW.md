@@ -17,7 +17,7 @@ Three rules shape it:
 
 | You say | You get |
 |---|---|
-| "set up my vault for the wiki" | folders, rule files, templates |
+| "set up my vault for the wiki" | questions about your folders, then settings, rules, templates |
 | "add this to my wiki: <link>" | snapshot, source card, updated pages, all drafts |
 | "what do I know about X?" | an answer with links, verified notes first |
 | "review" | your correction requests, proposals, drafts waiting |
@@ -26,8 +26,11 @@ Three rules shape it:
 
 To correct something, write `> [!fix] what is wrong` in the note and say "review".
 
-Before first use, list your topics in `90_System/vocabulary.md`. Install steps are in the
+Before first use, list your topics in `vocabulary.md`. Install steps are in the
 [README](../README.md#install).
+
+It fits an existing vault: `vault-wiki.md` at the root names your folders, where the AI may write
+and the headings that are yours. Defaults are used for anything you leave out.
 
 ## Technical overview
 
@@ -38,13 +41,16 @@ The agent does what needs judgement. A script does what must not depend on the a
 | Part | Role |
 |---|---|
 | `SKILL.md`, `references/` | instructions the agent reads: workflows, formats, rules |
-| `scripts/vaultwiki.py` | the command line tool: capture, write, propose, search, review, lint |
-| `scripts/vault.py` | frontmatter, links, file paths, record of what the agent wrote |
+| `scripts/vaultwiki.py` | the command line tool: capture, write, propose, status, search, review, lint |
+| `scripts/vault.py` | settings, frontmatter, links, file paths, record of what the agent wrote |
 | `scripts/evidence.py` | the claim check |
 | `templates/` | starting rule files and note layouts |
 
 Python standard library only. No server, database or embeddings. State is plain files in the
 vault.
+
+Scripts and scheduled jobs call the same tool as the agent, so both are held to the same rules. See
+[automation](../skills/vault-wiki/references/automation.md).
 
 ### Path of one source
 
@@ -69,11 +75,11 @@ flowchart LR
 The tool stores a SHA-256 hash of each note it writes, in `90_System/state/wiki-ledger.json`.
 `put` refuses when:
 
-- the note is outside `10_Sources` and `03_Knowledge`
+- the note is outside the `ai_writes` folders (by default sources and knowledge)
 - it is verified
 - its hash differs, meaning you edited it
 - the agent wrote it before and it is now gone, meaning you removed or moved it
-- the draft adds text under **My thinking**
+- the draft adds text under **My thinking** (empty prompts from your own template are fine)
 
 ### Claim check
 

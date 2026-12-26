@@ -1,7 +1,8 @@
 # Workflows
 
 `VW` stands for `python3 <skill>/scripts/vaultwiki.py --vault <vault>`. Write drafts to a
-temporary folder outside the vault, then hand them to `VW put` or `VW propose`.
+temporary folder outside the vault, then hand them to `VW put` or `VW propose`. Folder names here
+are the defaults; `vault-wiki.md` in the vault decides.
 
 ## Ingest one source
 
@@ -91,3 +92,5 @@ Obsidian. Drafts they delete stay deleted: do not capture or recreate them.
 
 `VW search --topic T --status verified`. To quiz (Feynman test), ask one question at a time and
 compare the answer with the pages. To draft, use only those notes, cite them, and mark every gap.
+Save the draft with `put` only if `ai_writes` includes the folder (frontmatter: `type: project`,
+`status: draft`, `sources:`); otherwise give it in the chat.

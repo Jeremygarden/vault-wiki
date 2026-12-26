@@ -8,10 +8,8 @@ right claim. A miss is a suspect to re-read, not a proven error.
 import re
 import unicodedata
 
-from vault import (HEADING, HUMAN_HEADINGS, KNOWLEDGE, SOURCES, WIKILINK, as_list, parse_note,
-                   section_spans, strip_fences)
+from vault import DEFAULTS, HEADING, WIKILINK, as_list, parse_note, section_spans, strip_fences
 
-SKIP_SECTIONS = ("外部参考", "references", "see also", "sources")  # matched at the start of a heading
 MONTHS = {m: i for i, m in enumerate(
     "jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 MONTH_NAME = (r"(?:january|february|march|april|may|june|july|august|september|october|november|december"
@@ -129,10 +127,11 @@ def _long_enough(quote):
     return cjk >= 8 if cjk else len(quote.split()) >= 4 and len(quote) >= 20
 
 
-def claim_text(body):
+def claim_text(body, mine=None, references=None):
     """The part of a note the AI is answerable for: no human section, references or code."""
     lines = strip_fences(body).split("\n")
-    for needles, prefix in ((HUMAN_HEADINGS, False), (SKIP_SECTIONS, True)):
+    for needles, prefix in ((mine or DEFAULTS["my_headings"], False),
+                            (references or DEFAULTS["reference_headings"], True)):
         for start, end in section_spans("\n".join(lines), needles, prefix):
             lines[start:end] = [""] * (end - start)
     text = "\n".join(lines)
@@ -140,10 +139,10 @@ def claim_text(body):
     return re.sub(r"(?m)^\s*>?\s*\[!(?:fix|done)\].*(?:\n\s*>.*)*", " ", text)
 
 
-def quotes_of(body):
+def quotes_of(claims):
     """Text the note presents as verbatim: 原文/quote lines, [!quote] callouts, quoted spans."""
     quotes, rest, callout = [], [], None
-    for line in claim_text(body).split("\n"):
+    for line in claims.split("\n"):
         stripped = line.strip()
         if callout is not None:
             if stripped.startswith(">"):
@@ -182,7 +181,7 @@ def quote_found(quote, source):
     return True
 
 
-def suspects(body, sources):
+def suspects(body, sources, mine=None, references=None):
     """Claims in `body` with no counterpart in any of the source texts."""
     source = flatten("\n".join(sources))
     source_dates, remainder = _dates(source)
@@ -192,9 +191,9 @@ def suspects(body, sources):
     plain.update(float(WORD_NUMBERS[w]) for w in re.findall(r"[a-z]+", source) if w in WORD_NUMBERS)
     percents = {v for v, is_percent, _ in source_values if is_percent}
 
-    missing = [f'quote: "{q.strip()[:90]}"' for q in quotes_of(body) if not quote_found(q, source)]
+    text = claim_text(body, mine, references)
+    missing = [f'quote: "{q.strip()[:90]}"' for q in quotes_of(text) if not quote_found(q, source)]
 
-    text = claim_text(body)
     text = re.sub(r"(?m)^\s*(?:[-*]\s*)?(?:原文|quote)\s*[:：].*$", " ", text)
     text = WIKILINK.sub(" ", text)
     text = re.sub(r"\]\([^)\n]*\)|https?://\S+|\b\d{14}\b", " ", text)
@@ -240,7 +239,7 @@ def evidence_for(vault, rel, meta, seen=None):
             more, issues = evidence_for(vault, target, other_meta, seen)
             texts += more
             problems += issues
-        elif other_meta.get("ai_processed") is True and target.startswith((SOURCES + "/", KNOWLEDGE + "/")):
+        elif other_meta.get("ai_processed") is True and vault.writable(target):
             problems.append(f"source is an AI note with no original behind it: {link}")
         else:
             texts.append(other_body)
@@ -250,6 +249,11 @@ def evidence_for(vault, rel, meta, seen=None):
 def check_text(vault, rel, meta, body):
     """(suspects, problems) for one note, including one that is not saved yet."""
     texts, problems = evidence_for(vault, rel, meta)
+    missing = suspects(body, texts, vault.my_headings, vault.reference_headings)
     if not texts:
-        return [], problems + ["no original text linked, so nothing can be verified"]
-    return suspects(body, texts), problems
+        # cards and wiki pages must rest on an original; a writing draft only if it states values
+        if rel.startswith((vault.sources + "/", vault.knowledge + "/")) or missing:
+            problems = problems + ["no original text linked, so nothing can be verified"]
+        if rel.startswith((vault.sources + "/", vault.knowledge + "/")):
+            missing = []
+    return missing, problems
