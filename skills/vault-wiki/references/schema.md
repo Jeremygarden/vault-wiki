@@ -1,83 +1,79 @@
 # Formats
 
-## Frontmatter
+## Notes
+
+Common frontmatter fields are:
 
 ```yaml
 ---
-id: "20261225153000"        # timestamp, unique
-title: One sentence stating the point
-type: source                # source | permanent | project
-status: draft               # draft | verified (human only) | archived
-para_scope: resource        # project | area | resource
-topics:                     # 1-4, only from 90_System/vocabulary.md
-  - sleep
-entities:                   # people, products, organisations, methods
-  - "[[Matthew Walker]]"
-related:                    # at most 3 closely related notes
-  - "[[20261220101010-caffeine]]"
-sources:                    # permanent pages: the cards or notes used
-  - "[[10_Sources/20261224090000-study]]"
-snapshot: "[[99_Archive/clippings/...-snapshot]]"   # cards only, set by capture
-source_url: https://example.com
-source_author: Name or site
-published_at: 2026-12-01
-captured_at: 2026-12-25
-basis: full-text            # full-text | transcript | excerpt | abstract | post
-aliases: []                 # other names this page answers to
+id: "20261225153000"
+title: One clear statement
+type: permanent              # source | permanent | project
+status: draft                # verified is human-only; archived is retained
+para_scope: resource
+topics: []                   # 1-4 values from vocabulary.md
+entities: []                 # names or quoted "[[links]]"
+related: []
+sources: []                  # cards or notes supporting a knowledge page
+aliases: []
 ai_processed: true
 ---
 ```
 
-Quote `"[[links]]"` in YAML. An entity link may point to a page that does not exist yet; it
-still joins notes in the graph, and `review` suggests creating the page once three notes name it.
+Source cards also use `snapshot`, `source_url`, `source_author`, `published_at`, `captured_at`,
+`content_sha` and optional `basis` (`full-text`, `transcript`, `excerpt`, `abstract`, `post`).
+Capture owns those values. An entity may name a page that does not exist; `health` suggests one
+after at least three notes name it.
 
-## Quotations the checker verifies
+## Evidence
 
-- A line `- 原文: "..."` or `- quote: "..."`
-- A `> [!quote]` callout
-- Text in quotation marks or 「」 that is long enough to be a quotation (8+ Chinese characters,
-  or 4+ words)
+`check` verifies dates, numbers and sufficiently long quotations against linked originals. Use
+`原文:` / `quote:`, a `[!quote]` callout, or quotation marks for verbatim text. Ellipses may skip
+source words. Converted units may match, but rounded or calculated values remain findings. A clean
+check means the value occurs somewhere in a source, not that the sentence is true.
 
-A plain `>` block is treated as your summary, not a quotation. `...` inside a quotation may skip
-text; the pieces must appear in order. Numbers in a summary may be converted between languages
-(`3 million` and `300万`), not rounded or recalculated. Show a derived value with its inputs and
-mark it `(inference)`; the checker will still list it, which is intended.
+## Disagreements
+
+Knowledge pages use `## 分歧与过时 / Disagreements and superseded claims`. Put each material
+conflict there with source links and dates. Empty sections contain `- 无` or `-`; `health` omits
+them. `index` appends `⚠` to a page with a non-empty section.
 
 ## Human correction requests
 
 ```markdown
-> [!fix] The dose here is wrong, the paper says per day, not per week.
+> [!fix] The dose is per day, not per week.
 ```
 
-After `resolve-fix` the callout reads `[!done]` with the outcome under it.
+`health` returns the body `line`, text and `human_edited`. Accepted/partial edits use a file:
+
+```json
+[{"old":"per week","new":"per day"}]
+```
+
+Pass it to `correct`; rejection uses `resolve-fix`. A completed callout becomes `[!done]` and gains
+a dated outcome line. `put` and `propose` cannot introduce a `[!fix]` callout.
 
 ## Proposals
 
-`90_System/proposals/<id>-<page>.md` holds the reason, evidence warnings and a diff;
-`.new.txt` beside it holds the full proposed text. Status: open, accepted or rejected.
-
-## Settings: `vault-wiki.md`
-
-At the vault root, written by `init`, changed only by the human. Missing keys take the default.
-Misspelled keys and unsafe folders are refused.
+A proposal has:
 
 ```yaml
 ---
-type: vaultwiki-settings
-inbox: 00_Inbox
-sources: 10_Sources
-knowledge: 03_Knowledge
-system: 90_System
-snapshots: 99_Archive/clippings
-my_folders: [01_Projects, 02_Areas]
-ai_writes: [sources, knowledge]         # setting names or folders; sources is always included
-my_headings: ["我的思考与反驳（人类专属区） / My thinking", 我的思考, My thinking, My notes]
-reference_headings: [外部参考, References, See also, Sources]   # not fact-checked
+type: proposal
+status: open
+decision: ""                # the human may set accept or reject
+target: "[[03_Knowledge/page]]"
+base_sha: "..."
 ---
 ```
 
-`ai_writes` may not overlap the system or snapshot folders. A settings file that cannot be read
-in full (a missing `---`, an indented or misspelled key, a list broken across lines) stops every
-command, so that a typo never grants more than you meant. The first of `my_headings` is added to
-new notes; underlined headings count too. Empty prompts that a vault template places under that
-heading do not count as the human's words.
+The `.md` holds the reason, evidence warnings and diff; the adjacent `.new.txt` holds the candidate.
+`decide` recognizes `accept|通过|yes` and `reject|拒绝|no`. Accepted and rejected proposals close;
+a changed target stays open and appears in `failed`.
+
+## Settings
+
+`vault-wiki.md` at the vault root is written by `init` and changed only by the human. It may set
+`inbox`, `sources`, `knowledge`, `system`, `snapshots`, `my_folders`, `ai_writes`, `my_headings`
+and `reference_headings`. Missing values use safe defaults. Unknown, malformed, absolute or
+overlapping paths are refused rather than guessed.

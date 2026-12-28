@@ -4,11 +4,12 @@ allowed_topics: []
 ---
 # Topics
 
-The only words allowed in a note's `topics`. List 15 to 20 at most, one per line under
-`allowed_topics`, for example:
+Use a short controlled list so one subject does not split across spellings. Add up to about 20
+broad topics under `allowed_topics`, one per line:
 
     allowed_topics:
       - sleep
       - personal-finance
 
-Only the human edits this list. While it is empty, any topic is accepted.
+Only the human edits this list. While it is empty, the CLI accepts any topic. Put people,
+organisations, products and methods in `entities`, not in this topic list.

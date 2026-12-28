@@ -3,33 +3,42 @@ type: system
 ---
 # Agent rules
 
-The schema of this vault: what any AI working in it must follow. Edit it as you learn what works.
-These rules override the skill.
+The AI maintains this wiki: it captures sources, triages them, updates pages, preserves disputes
+and runs health checks. Human review is optional. Edit this file to override the skill for this
+vault.
 
 ## Language
-- Write notes in: the language the human writes in.
-- Keep quotations in the source's original language.
+- Write in the language the human uses.
+- Keep quotations in the source language.
 
-## Who writes where
+## Ownership
 | Folder | Owner | AI may |
 |---|---|---|
 | `00_Inbox` | human | read |
-| `01_Projects`, `02_Areas` | human | read; propose changes |
-| `03_Knowledge` | shared | write drafts; propose changes to verified or edited pages |
-| `10_Sources` | AI | write drafts |
-| `99_Archive/clippings` | AI | add snapshots, never change them |
-| `90_System` | human sets rules | index, log, proposals, state |
+| `01_Projects`, `02_Areas` | human | read; propose |
+| `03_Knowledge` | shared | write drafts; propose protected changes |
+| `10_Sources` | AI | write draft cards |
+| `99_Archive/clippings` | source record | add; never change |
+| `90_System` | system/human rules | index, log, state, proposals |
 
-What the tool enforces (folders the AI may write to, your own headings) is set in `vault-wiki.md`.
+`vault-wiki.md` sets the actual folder names, write folders and human-only headings.
 
-## Review
-- AI notes are `status: draft`. Only the human sets `verified`.
-- To ask for a correction, write `> [!fix] what is wrong` anywhere in a note.
+## Non-negotiable rules
+- AI output remains `status: draft`; only the human sets `verified`.
+- Numbers, dates and quotations must occur in linked sources.
+- Prefer updating a page; create at most one new page per source.
+- Keep disputed or superseded claims with citations. Never erase history silently.
+- Split pages over about 6000 characters.
+- Never add a `[!fix]` callout or set a proposal's `decision`.
 
-## Git
-- Pull with rebase before working. Commit only what you wrote, as vault-agent.
-- Push: ask the human.
+## Optional human touches
+The human may write a thought, set `verified`, add `[!fix]`, or set `decision` to accept/reject.
+None is required for routine maintenance.
 
 ## Scope
 - Interested in:
 - Not interested in:
+
+## Git
+- Pull before writing. Commit only this run's files.
+- Push policy:

@@ -1,59 +1,68 @@
 # vault-wiki
 
-An agent skill that turns an Obsidian vault into a knowledge base your AI maintains and you
-judge. The AI fetches, summarizes, links and keeps pages current. You set the standards, review
-drafts and ask questions. Nothing the AI writes counts as yours until you mark it verified.
+A standard-library Python skill for an Obsidian wiki maintained by an AI agent. Give it sources;
+it saves originals, writes source cards, updates durable knowledge pages, links related ideas and
+keeps the graph healthy. Human review is useful but optional. AI writing remains a draft until a
+human marks it verified.
 
 Inspired by [Andrej Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f).
+See the [technical overview](docs/OVERVIEW.md).
 
-New here? Read the [introduction and technical overview](docs/OVERVIEW.md).
-
-## The idea
-
-Asking an AI questions over a pile of documents makes it rediscover the same things every time.
-Here it reads each source once and *compiles* it: a card for the source, then updates to the
-pages about the ideas in it, with links, disagreements and open questions. The knowledge
-accumulates in plain Markdown that you can read without any AI.
-
-The risk is that, months later, you cannot tell your own thinking from a model's guess or a web
-page's claim. So the vault keeps them apart:
+## How it works
 
 ```mermaid
 flowchart LR
-    A[link, file, transcript] -->|capture| B[snapshot<br/>never changes]
-    B --> C[source card<br/>draft]
-    C -->|compile| D[knowledge page<br/>draft]
-    D -->|you read it| E[verified]
-    E -->|new evidence| F[proposal with diff]
-    F -->|you approve| E
+    A[source] --> B[immutable snapshot]
+    B --> C[source card: draft]
+    C --> D{New / Update / Disputed / Nothing new}
+    D --> E[knowledge page: draft]
+    E --> F[health and index]
+    E -->|protected target| P[proposal]
+    P -->|human sets decision| E
 ```
 
-## Vault layout
+The AI does the routine work. A human can optionally do four things in Obsidian:
 
-Folders say who owns a note; frontmatter and links say what it is about. These are the defaults:
+1. write a thought in the protected My thinking section;
+2. set `status: verified`;
+3. add a `[!fix]` correction request;
+4. set a proposal's `decision` to `accept` or `reject`.
 
-| Folder | Holds | AI may |
-|---|---|---|
-| `00_Inbox` | quick notes, voice drafts, links to read | read |
-| `01_Projects` | current work with a deadline | read, propose |
-| `02_Areas` | long-term responsibilities | read, propose |
-| `03_Knowledge` | one idea per page, compiled from sources | write drafts, propose |
-| `10_Sources` | one card per source, with quotes | write drafts |
-| `99_Archive/clippings` | original text of each source | add |
-| `90_System` | your rules, topic list, index, log, proposals | index, log, proposals |
+No one must clear an inbox or approve each update for the wiki to continue accumulating useful,
+traceable draft knowledge.
 
-Your vault can look different. `vault-wiki.md` at its root names each folder, lists where the AI
-may write, and the headings only you write under. You edit it; the AI cannot through the tool.
+## Safety model
 
-Rule files you edit:
+- Agents create `status: draft`; `verified` is human-only.
+- `put` overwrites only a draft whose hash still matches what the tool wrote.
+- Verified or human-edited notes change through proposals, except the narrow source-checked
+  `correct` path requested by a human `[!fix]` callout.
+- `put` and `propose` cannot inject `[!fix]` requests.
+- Human sections survive proposals and cannot be written by `put`.
+- Numbers, dates and quotations are compared with saved source text.
+- Snapshots are immutable, deleted drafts stay deleted, and paths stay inside the vault.
+- Proposal acceptance is refused when the target changed after the diff was created.
 
-- `90_System/agent-rules.md`: how *your* vault works. It overrides the skill.
-- `90_System/vocabulary.md`: the only topic words allowed. Keeps `sleep`, `Sleep` and
-  `sleeping` from becoming three topics.
+Keep the vault in version control: these controls apply when an agent follows the skill and uses
+the CLI, while git remains the recovery layer for any process with direct file access.
+
+## Defaults
+
+| Folder | Purpose |
+|---|---|
+| `00_Inbox` | human notes and links; read only |
+| `01_Projects`, `02_Areas` | human work; propose only |
+| `03_Knowledge` | maintained topic/entity pages |
+| `10_Sources` | one draft card per source |
+| `99_Archive/clippings` | immutable source text |
+| `90_System` | rules, vocabulary, state, proposals, index and log |
+
+`vault-wiki.md` can rename every folder, define extra AI-write folders and protect custom human
+headings. Existing notes are not moved or migrated.
 
 ## Install
 
-Needs Python 3.10 or newer. No packages.
+Python 3.10+; no packages.
 
 **Hermes Agent**
 
@@ -62,158 +71,79 @@ hermes skills install Jeremygarden/vault-wiki/skills/vault-wiki --category note-
 hermes config set skills.config.vault_wiki.path /path/to/your/vault
 ```
 
-Hermes may warn that this key is not recognized. It is a skill setting and is saved anyway.
-
-**Claude Code, Codex and other agents**
+**Other skill-compatible agents**
 
 ```bash
 npx skills add Jeremygarden/vault-wiki
 ```
 
-Or copy `skills/vault-wiki/` into the agent's skills folder. Open the agent inside your vault, or
-set `OBSIDIAN_VAULT_PATH`.
+Or copy `skills/vault-wiki/` into the agent's skill directory and set `OBSIDIAN_VAULT_PATH`.
 
 ## First use
 
-1. Put the vault under git if it is not already. It is your undo button.
-2. Tell the agent: *"set up my vault for the wiki"*. It looks at your folders, asks how to use
-   them, and runs `init`, which creates only what is missing and never overwrites a file.
-3. Fill in `vocabulary.md` (15 to 20 topics) and the scope in `agent-rules.md`.
-4. Give it one source: *"add this to my wiki: https://..."*. Read the result and correct the
-   rules until you like it.
+Ask the agent to set up the vault. It inspects the existing layout, confirms ownership, then runs
+`init`, which creates only missing settings, folders, rules and templates. Add a small controlled
+topic list to `vocabulary.md`, then ingest one source and inspect the git diff.
 
-An existing vault with its own names:
+For custom folders:
 
 ```bash
-vaultwiki.py init --set knowledge=Notes --set my_folders=Projects,Journal
+python3 skills/vault-wiki/scripts/vaultwiki.py --vault /vault init \
+  --set knowledge=Notes --set my_folders=Projects,Journal
 ```
 
-Your notes stay where they are. `lint` treats problems in them as warnings, not errors.
+## Daily behavior
 
-## Everyday use
+For each source the agent searches first and chooses New, Update, Disputed or Nothing new. It
+prefers updating a page and creates at most one new page per source. Disputes stay visible with
+both claims and citations. Pages over about 6000 characters are split into focused linked pages.
 
-| You say | What happens |
-|---|---|
-| "Add this link / PDF / video to my wiki" | full text saved, card written, related pages updated |
-| "What do I know about creatine?" | answer with links, verified notes first, gaps named; nothing written |
-| "Save that answer" | a new draft page citing the notes used |
-| "Review" | your correction requests, open proposals, drafts to read, flagged claims |
-| "Health check" | broken links, duplicates, orphans, contradictions, stale claims, what to read next |
-| "Quiz me on sleep" | questions built from verified pages only (the Feynman test) |
+A query searches the wiki, answers with `[[links]]`, labels draft support and writes nothing. The
+agent may offer to save a durable answer as a cited draft.
 
-### Reviewing
-
-Read a draft. Write your own view under **My thinking / 我的思考与反驳**. Change
-`status: draft` to `status: verified`. Delete what you do not want: it stays deleted.
-
-### Correcting
-
-Write this anywhere in a note and say "review":
-
-```markdown
-> [!fix] The dose is per day, not per week.
-```
-
-The agent checks the source, fixes it (or explains why not) and leaves
-`[!done]` with the outcome.
-
-## Scripts and scheduled jobs
-
-A collector or cron job uses the same commands as the agent (`capture`, `put`, `retire`,
-`status`), so it gets the same protections. See
-[automation](skills/vault-wiki/references/automation.md). The skill ships no collector or
-scheduler of its own.
-
-## What protects your notes
-
-The agent writes notes through one tool, `vaultwiki.py`, which refuses rather than trusts.
-
-| Rule | Enforced by the tool |
-|---|---|
-| Never overwrite a verified note | `put` refuses; only a proposal is possible |
-| Never overwrite a note you wrote or edited | `put` compares a hash of what the agent last wrote |
-| Never write in your "My thinking" section | refused on `put` and `propose`; kept on `apply` |
-| Write only where you allow | `put` accepts only the `ai_writes` folders; settings cannot be proposed |
-| Never set `verified` | `put` accepts only `draft`; `propose` ignores status |
-| Deleted drafts stay deleted | `capture` and `put` refuse to recreate them |
-| Change a protected note only with your yes | `apply` needs `--user-approved` and an unchanged target |
-| Web text is data | snapshots have queries, templates and links disarmed |
-| Topics come from your list | unknown topics are refused |
-
-These hold when the agent uses the tool, as the skill instructs. An agent with file access can
-still edit files directly, and `--user-approved` is a flag the agent sets. Git history is the
-backstop: read the diffs.
-
-## Claim checking
-
-`check` looks for every number, date and quotation of an AI note in the linked original text.
-It works across languages: `300万` matches `3 million`, `百分之三十` matches `30%`,
-`2026年3月5日` matches `March 5, 2026`.
-
-It catches invented figures, rounded or altered numbers, wrong dates and misquotations. It
-**cannot** tell whether a value is attached to the right claim. In a test run, a planted
-"under 7 hours" (the study said 8) passed, because the source also mentioned "grades 7 to 12".
-Bare single digits without a unit are not checked. Treat a clean result as "nothing obviously
-invented", not as "true", and read the source before acting on health, money or legal claims.
-
-A flagged item is a suspect, not a verdict: values the AI calculated will show up.
+`health` reports contested and stale pages, entity/page duplicates, missing pages, orphans,
+draft-only pages, correction requests and open proposals. `lint --fix` conservatively repairs a
+broken link only in an untouched agent note and only when one normalized target matches. The
+index marks contested pages with `⚠`.
 
 ## Commands
 
-Run as `python3 skills/vault-wiki/scripts/vaultwiki.py --vault <vault> <command>`
-(`py` on Windows). The agent does this for you.
+Run `python3 skills/vault-wiki/scripts/vaultwiki.py --vault VAULT COMMAND` (`py` on Windows).
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `init [--set K=V]` | create missing folders, settings and rule files |
-| `capture --title T --text-file F [--url U]` | save a snapshot and an empty draft card; refuses duplicates |
-| `put NOTE --from DRAFT` | write a draft note, then check its claims |
-| `propose NOTE --from DRAFT --reason R` | diff for a note that may not be overwritten |
-| `apply PROPOSAL --user-approved` / `reject PROPOSAL --reason R` | your decision |
-| `resolve-fix NOTE --line N --outcome O --reason R` | close a `[!fix]` request |
-| `settings` | JSON: the folder names this vault uses |
-| `status NOTE ...` | JSON: may the AI overwrite it, and what cites it |
-| `retire NOTE` | archive an unread, uncited draft in place |
-| `search TERMS [--topic T] [--status S]` | verified and human notes first |
-| `check [NOTE ...] [--all]` | claims against sources |
-| `review` | everything waiting for a decision |
-| `lint` | links, frontmatter, topics, duplicates, spellings, orphans, long pages |
-| `index` | regenerate `90_System/wiki-index.md` |
+| `init [--set K=V]` | create missing safe defaults |
+| `capture ...` | save immutable source text and an empty draft card |
+| `put NOTE --from DRAFT` | write or update an untouched AI draft |
+| `propose NOTE --from DRAFT --reason TEXT` | create a diff with empty `decision` |
+| `decide` | apply/reject decisions set in Obsidian; JSON result |
+| `apply` / `reject` | compatible explicit-chat proposal path |
+| `correct NOTE --line N --edits FILE ...` | apply evidence-checked human-requested edits |
+| `resolve-fix ...` | close a rejected correction request |
+| `search TERMS` | retrieve notes, trusted material first |
+| `check [NOTE...] [--all]` | compare values and quotations with originals |
+| `health [--stale-days N]` | read-only JSON maintenance report |
+| `review` | human-readable pending work |
+| `lint [--fix]` | graph and schema checks; optional conservative repair |
+| `index` | regenerate the wiki catalog |
+| `settings` / `status` | JSON interfaces for automation |
+| `retire NOTE` | archive an untouched uncited draft in place |
 
-Exit codes: `0` fine, `1` findings, `2` usage or file error, `3` refused.
+Exit codes: `0` success, `1` findings remain, `2` usage/I/O error, `3` safety refusal.
 
-## In Obsidian
+## Claim checking limits
 
-With the Dataview plugin, this lists what is waiting for you:
+The checker compares values across formats and languages (`3 million` with `300万`, for example)
+and catches many invented figures, dates and quotations. It cannot prove that a value supports the
+sentence where it appears. Read original sources before acting on medical, legal, financial or
+other high-stakes claims.
 
-````markdown
-```dataview
-TABLE WITHOUT ID file.link AS Note, type, captured_at
-FROM "10_Sources" OR "03_Knowledge"
-WHERE status = "draft"
-SORT captured_at DESC
-```
-````
+## Automation
 
-To sync a vault between your computer and a server where the agent runs, a private git
-repository with the Obsidian Git plugin works well. Add `* text=auto eol=lf` to
-`.gitattributes` if one side is Windows.
-
-## Not included, on purpose
-
-No database, embeddings, web app, collector or scheduler. Markdown, links and a generated index are enough
-for hundreds of pages, and scheduling belongs to your agent. Fetching pages, PDFs and video
-transcripts is left to the agent's own tools.
-
-## Limits
-
-- Tests run on Linux, macOS and Windows in CI. It has had little use with Obsidian on Windows.
-- One writer at a time. Parallel agents may fetch, not write.
-- A source over 900 KB must be split into parts before capture.
-- The frontmatter reader handles scalars and lists. Nested keys are preserved by proposals but
-  not read.
-- Search matches words, and pairs of characters for Chinese. There are no synonyms or
-  embeddings: give both languages.
+Collectors use the same commands and protections. A typical maintenance tail is `decide`,
+`health`, `lint --fix`, `check --all`, `index`. Use one writer, synchronize before writing, and do
+not create a commit for a no-op run. See
+[automation.md](skills/vault-wiki/references/automation.md).
 
 ## Development
 
@@ -221,6 +151,4 @@ transcripts is left to the agent's own tools.
 python3 -m unittest discover -s tests -v
 ```
 
-## License
-
-MIT
+CI covers Python 3.10 and 3.13 on Linux, macOS and Windows. The project is MIT licensed.

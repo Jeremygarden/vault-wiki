@@ -1,111 +1,96 @@
-# vault-wiki: introduction and technical overview
+# vault-wiki 2.0 overview
 
-## What it is
+## Purpose
 
-A skill that lets an AI agent keep a wiki inside your Obsidian vault. You give it sources. It
-saves the original text, writes a card for it, and folds the ideas into topic pages. You read,
-disagree, and decide what counts as yours.
+vault-wiki lets an AI maintain a cumulative knowledge base in an existing Obsidian vault. Each
+source is saved once, summarized into a card and folded into durable pages. The AI also finds
+stale pages, disputes, duplicates, missing pages and broken links. Humans may review, but routine
+maintenance does not wait for them.
 
-Three rules shape it:
+The design follows three boundaries:
 
-1. **AI writing is a draft** until you set `status: verified`.
-2. **Your work is not overwritten.** Changes to a note you verified or edited arrive as a diff
-   for you to accept or reject.
-3. **Facts are traceable.** Numbers, dates and quotes are looked up in the saved original.
+1. AI writing is always `status: draft`; only a human establishes `verified`.
+2. Human or verified text is not overwritten. Broad changes become proposals.
+3. Dates, numbers and quotations must occur in saved source material.
 
-## Using it
+The project is inspired by Andrej Karpathy's LLM Wiki.
 
-| You say | You get |
+## Source flow
+
+A source becomes an immutable snapshot and one source card. The agent searches before compiling
+and triages it as New, Update, Disputed or Nothing new. It prefers an existing page and creates at
+most one new page for a source. Disputed evidence is added to a visible disagreements section with
+citations instead of replacing the earlier record.
+
+Knowledge pages cite their cards, identify inferences and split when they grow beyond roughly
+6000 characters. A generated index gives the vault a compact catalog and adds `⚠` to contested
+pages.
+
+## Optional human input
+
+The wiki works as a draft knowledge system without manual queues. Four optional actions give a
+human precise control:
+
+- write under the protected My thinking heading;
+- set a page to `verified`;
+- add `[!fix]` to request a narrow correction;
+- set a proposal's `decision` to accept or reject.
+
+The CLI refuses agents that try to perform those actions. A source-checked `correct` command can
+change only unprotected text in response to a human callout. `decide` acts only on proposal
+properties already set in Obsidian and leaves stale proposals open.
+
+## Components
+
+| Component | Responsibility |
 |---|---|
-| "set up my vault for the wiki" | questions about your folders, then settings, rules, templates |
-| "add this to my wiki: <link>" | snapshot, source card, updated pages, all drafts |
-| "what do I know about X?" | an answer with links, verified notes first |
-| "review" | your correction requests, proposals, drafts waiting |
-| "health check" | broken links, duplicates, orphans, unsupported values |
-| "quiz me on X" | questions from verified pages only |
+| `SKILL.md` and `references/` | agent policy and workflows |
+| `vaultwiki.py` | capture, write, propose, correct, decide, search, health, lint, index |
+| `vault.py` | paths, settings, Markdown/frontmatter, links, ownership ledger |
+| `evidence.py` | source traversal and value/quotation checks |
+| `templates/` | safe starting rules, cards and pages |
 
-To correct something, write `> [!fix] what is wrong` in the note and say "review".
+Everything is plain files and Python's standard library. There is no server, vector database or
+required Obsidian plugin.
 
-Before first use, list your topics in `vocabulary.md`. Install steps are in the
-[README](../README.md#install).
+## Ownership ledger
 
-It fits an existing vault: `vault-wiki.md` at the root names your folders, where the AI may write
-and the headings that are yours. Defaults are used for anything you leave out.
+The tool stores the normalized hash of each file it writes. `put` is allowed only when the target
+is in an approved folder, is still a draft, and has the recorded hash. A mismatch means a human or
+another process touched it, so the change must become a proposal. Line-ending changes alone do
+not transfer ownership.
 
-## Technical overview
+A proposal stores the candidate separately and the target's base hash. Its `decision` starts empty.
+`decide` accepts English or Chinese yes/no values, but applies an acceptance only while the base
+hash still matches. Proposal application preserves the target's status, human section and line
+ending style.
 
-### Two halves
+## Corrections
 
-The agent does what needs judgement. A script does what must not depend on the agent's care.
+`health` reports every open `[!fix]` with the same body line used by `review`, plus whether the file
+has human edits. `correct` requires that callout, a human-owned file and exact old/new replacements.
+It blocks frontmatter, protected headings and callouts, rejects repeated or overlapping targets,
+and checks newly introduced values and quotations against the source chain before writing. The
+write and `[!done]` outcome happen together; CRLF is preserved.
 
-| Part | Role |
-|---|---|
-| `SKILL.md`, `references/` | instructions the agent reads: workflows, formats, rules |
-| `scripts/vaultwiki.py` | the command line tool: capture, write, propose, status, search, review, lint |
-| `scripts/vault.py` | settings, frontmatter, links, file paths, record of what the agent wrote |
-| `scripts/evidence.py` | the claim check |
-| `templates/` | starting rule files and note layouts |
+## Health and repair
 
-Python standard library only. No server, database or embeddings. State is plain files in the
-vault.
+`health` is read-only and always emits one JSON object. It reports:
 
-Scripts and scheduled jobs call the same tool as the agent, so both are held to the same rules. See
-[automation](../skills/vault-wiki/references/automation.md).
+- non-empty disagreement sections;
+- pages with newer uncited cards sharing an entity, or old newest sources;
+- duplicate entity spellings and near-same page titles (including CJK);
+- entities named by at least three notes without a page;
+- orphan and draft-source-only pages;
+- correction requests and open proposal decisions.
 
-### Path of one source
+`lint --fix` is intentionally narrow. It repairs a broken wikilink only inside an untouched agent
+file, only if normalization (case, `.md`, timestamp prefix and separators) finds exactly one note.
+Anything ambiguous or human-touched remains an error for inspection.
 
-```mermaid
-flowchart LR
-    S[source text] -->|capture| A[99_Archive/clippings<br/>snapshot]
-    A --> C[10_Sources<br/>card, draft]
-    C -->|put| K[03_Knowledge<br/>page, draft]
-    K -->|you| V[verified]
-    V -->|propose| P[90_System/proposals<br/>diff]
-    P -->|apply, with your yes| V
-```
+## Queries and automation
 
-- `capture` drops tracking parameters from the URL, refuses a source already captured, and
-  defuses queries, templates and links inside web text.
-- `put` validates frontmatter, topics and source links, writes the note, then checks its claims.
-- `propose` writes a diff and leaves the note alone. `apply` refuses if the note has changed
-  since the diff was made.
-
-### How your notes are protected
-
-The tool stores a SHA-256 hash of each note it writes, in `90_System/state/wiki-ledger.json`.
-`put` refuses when:
-
-- the note is outside the `ai_writes` folders (by default sources and knowledge)
-- it is verified
-- its hash differs, meaning you edited it
-- the agent wrote it before and it is now gone, meaning you removed or moved it
-- the draft adds text under **My thinking** (empty prompts from your own template are fine)
-
-### Claim check
-
-`check` compares values, not strings, so a Chinese summary of an English source can be checked:
-`300万` matches `3 million`, `2026年3月5日` matches `March 5, 2026`. A card saying 40% where the
-source says 30% is reported as:
-
-```text
-## Not found in the linked sources: re-read and fix, or drop the precise value (1)
-- number: 40%
-```
-
-It **flags, it does not block**: the draft is still written and the command exits with code 1.
-It also cannot tell whether a real value is attached to the right claim.
-
-### Search
-
-Word matching over titles, aliases, topics, entities and text. Chinese is matched by pairs of
-characters. Verified and human notes are listed before drafts. There are no synonyms, so search
-in both languages.
-
-## Limits
-
-- The protections apply to writes made through the tool. An agent with file access can still
-  edit files directly, and it sets the `--user-approved` flag itself. Keep the vault in git and
-  read the diffs.
-- Tests run on Linux, macOS and Windows in CI.
-- One writer at a time.
-- It does not fetch pages or transcripts, or run on a schedule. Your agent does that.
+Queries retrieve notes and answer with wiki links; they do not write. The agent can offer to save
+a durable answer as a cited draft. Scheduled collectors use the same CLI and safety checks. A
+maintenance run normally calls `decide`, `health`, `lint --fix`, `check --all` and `index`, with one
+writer at a time and no commit when nothing changed.

@@ -20,10 +20,10 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from evidence import CJK_CHAR, check_text, flatten  # noqa: E402
+from evidence import CJK_CHAR, check_text, evidence_for, flatten, suspects  # noqa: E402
 from vault import (DEFAULTS, FOLDERS, SETTINGS, WIKILINK, Vault, VaultError, as_list, body_links,  # noqa: E402
-                   dump_note, first_line, fold, human_text, keep_human, link_key, link_name, merge_note,
-                   parse_note, prose, resolve_settings, safe_name, section_spans, strip_fences)
+                   clean_newlines, dump_note, first_line, fold, human_text, keep_human, link_key, link_name,
+                   merge_note, parse_note, prose, resolve_settings, safe_name, section_spans, strip_fences)
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 MARKDOWN_LINK = re.compile(r"\]\(\s*(<[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+\"[^\"\n]*\")?\s*\)")
@@ -232,6 +232,30 @@ def report_check(vault, rel, meta, body):
     return 1 if missing or problems else 0
 
 
+def _fix_callout_blocks(body):
+    visible = strip_fences(body).split("\n")
+    original = body.split("\n")
+    blocks, at = [], 0
+    while at < len(visible):
+        if not re.match(r"\s*>+\s*\[!fix\][+-]?", visible[at], re.I):
+            at += 1
+            continue
+        end = at + 1
+        while end < len(visible) and visible[end].lstrip().startswith(">"):
+            end += 1
+        blocks.append("\n".join(line.rstrip() for line in original[at:end]))
+        at = end
+    return blocks
+
+
+def refuse_new_fix_callouts(old_body, new_body):
+    available = _fix_callout_blocks(old_body)
+    for block in _fix_callout_blocks(new_body):
+        if block not in available:
+            raise VaultError("a draft may not add or change a [!fix] callout; only the human writes requests")
+        available.remove(block)
+
+
 def cmd_put(vault, args):
     rel = vault.rel(args.target)
     if not (rel.endswith(".md") and vault.writable(rel)):
@@ -243,9 +267,10 @@ def cmd_put(vault, args):
         raise VaultError("agents only write `status: draft`; the human sets verified")
     meta["ai_processed"] = True
     validate(vault, rel, meta, body)
-    old_human = []
+    old_human, old_body = [], ""
     if vault.path(rel).exists():
         old = vault.note(rel)
+        old_body = old.body
         if old.status == "verified":
             raise VaultError(f"{rel} is verified. Use `propose` so the human can approve the change")
         if old.status != "draft" or not vault.untouched(rel):
@@ -255,6 +280,7 @@ def cmd_put(vault, args):
         raise VaultError(f"{rel} was written before and is gone: the human deleted, moved or renamed it. "
                          "Search for it; pass --again only if they ask for it back")
     body = empty_human_section(vault, body)
+    refuse_new_fix_callouts(old_body, body)
     if human_words(vault, body) != old_human:
         raise VaultError("leave the human-only section empty; put your own remarks elsewhere")
     vault.write(rel, dump_note(meta, body))
@@ -282,6 +308,7 @@ def cmd_propose(vault, args):
     if human_words(vault, body) and not human_words(vault, old_body):
         raise VaultError("leave the human-only section empty; put your own remarks elsewhere")
     body = keep_human(old_body, body, vault.my_headings)
+    refuse_new_fix_callouts(old_body, body)
     new_text = merge_note(old_text, meta, body)  # exactly what `apply` will write
     diff = "".join(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
                                         "current", "proposed"))
@@ -291,10 +318,14 @@ def cmd_propose(vault, args):
     name = f"{vault.proposals}/{new_id(vault)}-{safe_name(Path(rel).stem)}"
     fence = "~" * (max([len(m) for m in re.findall(r"~{3,}", diff)] + [3]) + 1)
     warnings = "".join(f"- {w}\n" for w in missing + problems) or "- none\n"
-    head = {"type": "proposal", "status": "open", "target": f"[[{rel[:-3]}]]", "base_sha": vault.digest(rel)}
+    head = {"type": "proposal", "status": "open", "decision": "", "target": f"[[{rel[:-3]}]]",
+            "base_sha": vault.digest(rel)}
+    instruction = ("在 Obsidian 属性中把 decision 设为 accept 或 reject；"
+                   "in Obsidian, set decision to accept or reject.")
     vault.write(name + ".new.txt", new_text)
-    vault.write(name + ".md", dump_note(head, f"# Proposed change to [[{rel[:-3]}]]\n\n{args.reason}\n\n"
-                                             f"## Evidence warnings\n{warnings}\n## Diff\n{fence}diff\n{diff}{fence}\n"))
+    vault.write(name + ".md", dump_note(head, f"# Proposed change to [[{rel[:-3]}]]\n\n{instruction}\n\n"
+                                             f"{args.reason}\n\n## Evidence warnings\n{warnings}\n## Diff\n"
+                                             f"{fence}diff\n{diff}{fence}\n"))
     vault.log("propose", f"{name}.md -> {rel}")
     print(f"proposal: {name}.md (target unchanged)")
     show("Evidence warnings, also listed in the proposal", missing + problems)
@@ -315,28 +346,63 @@ def close_proposal(vault, rel, note, outcome, reason):
     vault.path(rel[:-3] + ".new.txt").unlink(missing_ok=True)
 
 
-def cmd_apply(vault, args):
-    if not args.user_approved:
-        raise VaultError("show the human the diff first; pass --user-approved only after they say yes")
-    rel, proposal = open_proposal(vault, args.proposal)
+def apply_open_proposal(vault, rel, proposal, reason):
     target = vault.resolve(proposal.meta.get("target"))
     if not target or vault.digest(target) != proposal.meta.get("base_sha"):
-        raise VaultError("the target changed since this proposal was made; reject it and propose again")
+        raise VaultError("the target changed since this proposal was made; leave it open and propose again")
     text = vault.read_text(rel[:-3] + ".new.txt")
     if b"\r\n" in vault.path(target).read_bytes():
         text = text.replace("\n", "\r\n")
     vault.write(target, text)  # not recorded in the ledger: it stays human-owned
-    close_proposal(vault, rel, proposal, "accepted", args.reason)
+    close_proposal(vault, rel, proposal, "accepted", reason)
     vault.log("apply", f"{rel} -> {target}")
+    return target
+
+
+def cmd_apply(vault, args):
+    if not args.user_approved:
+        raise VaultError("show the human the diff first; pass --user-approved only after they say yes")
+    rel, proposal = open_proposal(vault, args.proposal)
+    target = apply_open_proposal(vault, rel, proposal, args.reason)
     print(f"applied to {target}")
     return 0
 
 
+def reject_open_proposal(vault, rel, proposal, reason):
+    close_proposal(vault, rel, proposal, "rejected", reason)
+    vault.log("reject", f"{rel}: {reason}")
+
+
 def cmd_reject(vault, args):
     rel, proposal = open_proposal(vault, args.proposal)
-    close_proposal(vault, rel, proposal, "rejected", args.reason)
-    vault.log("reject", f"{rel}: {args.reason}")
+    reject_open_proposal(vault, rel, proposal, args.reason)
     print(f"rejected: {rel}")
+    return 0
+
+
+def cmd_decide(vault, args):
+    result = {"applied": [], "rejected": [], "failed": []}
+    accept = {"accept", "通过", "yes"}
+    reject = {"reject", "拒绝", "no"}
+    proposals = [(rel, note) for rel, note in sorted(vault.notes.items())
+                 if note.kind == "proposal" and note.status == "open"]
+    for rel, proposal in proposals:
+        decision = str(proposal.meta.get("decision") or "").strip().casefold()
+        if decision not in accept | reject:
+            continue
+        try:
+            target = vault.resolve(proposal.meta.get("target"))
+            if not target or vault.digest(target) != proposal.meta.get("base_sha"):
+                raise VaultError("the target changed since this proposal was made; leave it open and propose again")
+            if decision in accept:
+                apply_open_proposal(vault, rel, proposal, "Accepted in the proposal decision property.")
+                result["applied"].append(rel)
+            else:
+                reject_open_proposal(vault, rel, proposal, "Rejected in the proposal decision property.")
+                result["rejected"].append(rel)
+        except (VaultError, OSError) as error:
+            result["failed"].append({"proposal": rel, "error": str(error)})
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
     return 0
 
 
@@ -355,8 +421,143 @@ def fix_requests(note):
             yield number, " ".join([match.group(1)] + more).strip()
 
 
+def _line_spans(body, ranges):
+    lines = body.split("\n")
+    offsets, position = [], 0
+    for line in lines:
+        offsets.append(position)
+        position += len(line) + 1
+    spans = []
+    for start, end in ranges:
+        first = offsets[start]
+        last = offsets[end] if end < len(offsets) else len(body)
+        spans.append((first, last))
+    return spans
+
+
+def _protected_edit_spans(vault, body):
+    ranges = list(section_spans(body, vault.my_headings))
+    lines = strip_fences(body).split("\n")
+    at = 0
+    while at < len(lines):
+        if re.match(r"\s*>+\s*\[!(?:fix|done)\][+-]?", lines[at], re.I):
+            end = at + 1
+            while end < len(lines) and lines[end].lstrip().startswith(">"):
+                end += 1
+            ranges.append((at, end))
+            at = end
+        else:
+            at += 1
+    return _line_spans(body, ranges)
+
+
+def _mark_fix_body(body, line, outcome, reason):
+    lines = body.split("\n")
+    index = line - 1
+    if index < 0 or index >= len(lines) or not re.match(r"\s*>+\s*\[!fix\]", lines[index], re.I):
+        raise VaultError(f"no open [!fix] at body line {line}; run `review` for the current line numbers")
+    lines[index] = re.sub(r"\[!fix\]", "[!done]", lines[index], count=1, flags=re.I)
+    end = index + 1
+    while end < len(lines) and lines[end].lstrip().startswith(">"):
+        end += 1
+    note = re.sub(r"\s+", " ", reason).strip()
+    lines.insert(end, f"> → {outcome} {date.today()}: {note}")
+    return "\n".join(lines)
+
+
+def _read_edits(path):
+    try:
+        rows = json.loads(Path(path).expanduser().read_text("utf-8-sig"))
+    except (OSError, ValueError) as error:
+        raise VaultError(f"--edits must be a readable JSON list: {error}") from error
+    if not isinstance(rows, list) or not rows:
+        raise VaultError("--edits must be a non-empty JSON list of {old, new} objects")
+    if any(not isinstance(row, dict) or set(row) != {"old", "new"}
+           or not isinstance(row["old"], str) or not row["old"]
+           or not isinstance(row["new"], str) for row in rows):
+        raise VaultError("each edit must contain exactly two strings: old (non-empty) and new")
+    return rows
+
+
+def cmd_correct(vault, args):
+    rel = vault.rel(args.note)
+    if not vault.path(rel).is_file() or rel == SETTINGS or rel.startswith((vault.system + "/", vault.snapshots + "/")):
+        raise VaultError(f"not a correctable note: {rel}")
+    note = vault.note(rel)
+    if args.line not in dict(fix_requests(note)):
+        raise VaultError(f"no open [!fix] at body line {args.line}; run `review` for the current line numbers")
+    if vault.untouched(rel):
+        raise VaultError("the note is an untouched agent file, so the [!fix] is not known to be human-written")
+    edits = _read_edits(args.edits)
+    whole = vault.read_text(rel)
+    protected = _protected_edit_spans(vault, note.body)
+    positions = []
+    for row in edits:
+        old, new = row["old"], row["new"]
+        body_count = note.body.count(old)
+        if body_count != 1:
+            if body_count == 0 and whole.count(old):
+                raise VaultError(f"edit touches protected frontmatter, human text or a fix callout: {old!r}")
+            raise VaultError(f"edit old text must occur exactly once: {old!r}")
+        start = note.body.find(old)
+        end = start + len(old)
+        if start < 0 or any(start < protected_end and end > protected_start
+                            for protected_start, protected_end in protected):
+            raise VaultError(f"edit touches protected frontmatter, human text or a fix callout: {old!r}")
+        if re.search(r"(?im)^\s*>+\s*\[!(?:fix|done)\]", new):
+            raise VaultError("an edit may not add a [!fix] or [!done] callout")
+        positions.append((start, end, old, new))
+    ordered = sorted(positions)
+    if any(right[0] < left[1] for left, right in zip(ordered, ordered[1:])):
+        raise VaultError("edits overlap; each old text must name a separate passage")
+
+    source_texts, _ = evidence_for(vault, rel, note.meta)
+    introduced = suspects("\n".join(row["new"] for row in edits), source_texts,
+                          vault.my_headings, vault.reference_headings)
+    edited_body = note.body
+    for start, end, _, new in sorted(positions, reverse=True):
+        edited_body = edited_body[:start] + new + edited_body[end:]
+    if human_words(vault, edited_body) != human_words(vault, note.body):
+        raise VaultError("edits may not add or change the human-only section")
+    before_findings = set(suspects(note.body, source_texts, vault.my_headings, vault.reference_headings))
+    after_findings = suspects(edited_body, source_texts, vault.my_headings, vault.reference_headings)
+    introduced += [item for item in after_findings if item not in before_findings]
+    for start, end, _, new in positions:
+        line_start = note.body.rfind("\n", 0, start) + 1
+        line_end = note.body.find("\n", end)
+        line_end = len(note.body) if line_end < 0 else line_end
+        before_line = note.body[line_start:line_end]
+        after_line = note.body[line_start:start] + new + note.body[end:line_end]
+        old_line_findings = set(suspects(before_line, source_texts, vault.my_headings, vault.reference_headings))
+        introduced += [item for item in suspects(after_line, source_texts, vault.my_headings,
+                                                 vault.reference_headings)
+                       if item not in old_line_findings]
+    missing = list(dict.fromkeys(introduced))
+    if missing:
+        raise VaultError("the edits introduce values or quotes not found in the sources: " + "; ".join(missing))
+
+    callout_start = sum(len(line) + 1 for line in note.body.split("\n")[:args.line - 1])
+    line_delta = sum(new.count("\n") - old.count("\n") for start, _, old, new in positions
+                     if start < callout_start)
+    body = _mark_fix_body(edited_body, args.line + line_delta, args.outcome, args.reason)
+
+    raw = vault.path(rel).read_bytes()
+    newline = "\r\n" if b"\r\n" in raw else "\n"
+    decoded = raw.decode("utf-8")
+    bom = "\ufeff" if decoded.startswith("\ufeff") else ""
+    normalized = clean_newlines(decoded)
+    old_body = parse_note(normalized)[1]
+    prefix = normalized[:len(normalized) - len(old_body)]
+    vault.write(rel, bom + (prefix + body).replace("\n", newline))
+    vault.log("correct", f"{rel}: {args.outcome}. {args.reason}")
+    print(f"corrected: {rel}")
+    return 0
+
+
 def cmd_resolve_fix(vault, args):
     rel = vault.rel(args.note)
+    if vault.untouched(rel):
+        raise VaultError("the note is an untouched agent file, so the [!fix] is not known to be human-written")
     raw = vault.path(rel).read_bytes().decode("utf-8")
     newline = "\r\n" if "\r\n" in raw else "\n"
     lines = raw.split(newline)
@@ -550,6 +751,152 @@ def compiled_sources(vault):
     return used
 
 
+def _entity_key(value):
+    """Entity key tolerant of casing, separators and simple English plurals."""
+    words = re.findall(r"[a-z]+|[^a-z\s_-]+", link_name(value).casefold())
+    singular = []
+    for word in words:
+        if re.fullmatch(r"[a-z]+", word):
+            if len(word) > 4 and word.endswith("ies"):
+                word = word[:-3] + "y"
+            elif len(word) > 4 and word.endswith(("ches", "shes", "xes", "zes")):
+                word = word[:-2]
+            elif len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+                word = word[:-1]
+        singular.append(word)
+    return fold("".join(singular))
+
+
+def contested_items(note):
+    lines = note.body.split("\n")
+    items = []
+    for start, end in section_spans(note.body, ("分歧与过时", "disagreements")):
+        for line in lines[start + 1:end]:
+            text = re.sub(r"^\s*[-*+]\s*", "", line).strip()
+            if text not in ("", "-", "无") and not re.fullmatch(r"[-=]+", text):
+                items.append(text)
+    return items
+
+
+def _note_date(note):
+    for key in ("captured_at", "published_at"):
+        value = str(note.meta.get(key) or "")[:10]
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    match = re.match(r"((?:19|20)\d{6})", str(note.meta.get("id") or Path(note.rel).name))
+    if match:
+        try:
+            return datetime.strptime(match.group(1), "%Y%m%d").date()
+        except ValueError:
+            pass
+    return None
+
+
+def _similar_title(one, two):
+    left, right = fold(one), fold(two)
+    if min(len(left), len(right)) < 3:
+        return False
+    if difflib.SequenceMatcher(None, left, right).ratio() >= 0.82:
+        return True
+    left_pairs = {left[i:i + 2] for i in range(len(left) - 1)}
+    right_pairs = {right[i:i + 2] for i in range(len(right) - 1)}
+    dice = 2 * len(left_pairs & right_pairs) / (len(left_pairs) + len(right_pairs))
+    return dice >= 0.65
+
+
+def _health_stale(vault, pages, stale_days):
+    cards = {r: n for r, n in vault.notes.items()
+             if r.startswith(vault.sources + "/") and n.status != "archived"}
+    found = []
+    for rel, page in pages.items():
+        cited = {vault.resolve(source) for source in as_list(page.meta.get("sources"))} - {None}
+        dated = [(when, target) for target in cited if target in vault.notes
+                 for when in [_note_date(vault.notes[target])] if when]
+        if not dated:
+            continue
+        newest, _ = max(dated)
+        entities = {_entity_key(value) for value in as_list(page.meta.get("entities")) if _entity_key(value)}
+        reasons = []
+        newer = [(when, card_rel) for card_rel, card in cards.items() if card_rel not in cited
+                 for when in [_note_date(card)] if when and when > newest
+                 if entities & {_entity_key(value) for value in as_list(card.meta.get("entities"))}]
+        if newer:
+            reasons.append("newer uncited card(s): " + ", ".join(card_rel for _, card_rel in sorted(newer)))
+        if (date.today() - newest).days > stale_days:
+            reasons.append(f"newest cited source is {newest.isoformat()} (older than {stale_days} days)")
+        if reasons:
+            found.append({"note": rel, "title": page.title, "reason": "; ".join(reasons)})
+    return found
+
+
+def cmd_health(vault, args):
+    notes = knowledge_of(vault)
+    pages = {rel: note for rel, note in notes.items()
+             if rel.startswith(vault.knowledge + "/") and note.status != "archived"}
+    contested = [{"note": rel, "title": note.title, "items": items}
+                 for rel, note in sorted(pages.items()) for items in [contested_items(note)] if items]
+
+    entities = {}
+    mentions = {}
+    for rel, note in sorted(notes.items()):
+        seen = set()
+        for value in as_list(note.meta.get("entities")):
+            name, key = link_name(value), _entity_key(value)
+            if not name or not key:
+                continue
+            entities.setdefault(key, set()).add(name)
+            if key not in seen:
+                mentions.setdefault(key, {"names": set(), "notes": set()})["notes"].add(rel)
+                seen.add(key)
+            mentions[key]["names"].add(name)
+    duplicate_entities = [sorted(names, key=lambda value: (value.casefold(), value))
+                          for _, names in sorted(entities.items()) if len(names) > 1]
+
+    ordered_pages = sorted(pages.items())
+    similar_pages = [[left_rel, right_rel]
+                     for at, (left_rel, left) in enumerate(ordered_pages)
+                     for right_rel, right in ordered_pages[at + 1:]
+                     if _similar_title(left.title, right.title)]
+
+    page_entity_keys = {_entity_key(page.title) for page in pages.values()}
+    for rel, page in pages.items():
+        page_entity_keys.update(_entity_key(alias) for alias in as_list(page.meta.get("aliases")))
+        page_entity_keys.add(_entity_key(Path(rel).stem))
+    missing_pages = []
+    for key, group in mentions.items():
+        if len(group["notes"]) >= 3 and key not in page_entity_keys and not any(vault.resolve(name) for name in group["names"]):
+            name = sorted(group["names"], key=lambda value: (value.casefold(), value))[0]
+            missing_pages.append({"entity": name, "count": len(group["notes"])})
+    missing_pages.sort(key=lambda item: (-item["count"], item["entity"].casefold()))
+
+    cited = citations(vault)
+    orphans = sorted(rel for rel in pages if not cited.get(rel))
+    unreviewed = []
+    for rel, page in sorted(pages.items()):
+        sources = [vault.resolve(value) for value in as_list(page.meta.get("sources"))]
+        if sources and all(target in vault.notes and vault.notes[target].status == "draft" for target in sources):
+            unreviewed.append(rel)
+
+    fix_rows = [{"note": rel, "line": line, "text": text, "human_edited": not vault.untouched(rel)}
+                for rel, note in sorted(notes.items()) for line, text in fix_requests(note)]
+    proposals = []
+    for rel, note in sorted(vault.notes.items()):
+        if note.kind == "proposal" and note.status == "open":
+            target = vault.resolve(note.meta.get("target")) or link_name(note.meta.get("target"))
+            if target and not target.endswith(".md"):
+                target += ".md"
+            proposals.append({"proposal": rel, "target": target, "decision": str(note.meta.get("decision") or "")})
+
+    result = {"contested": contested, "stale": _health_stale(vault, pages, args.stale_days),
+              "duplicate_entities": duplicate_entities, "similar_pages": similar_pages,
+              "missing_pages": missing_pages, "orphans": orphans, "unreviewed": unreviewed,
+              "fix_requests": fix_rows, "proposals": proposals}
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    return 0
+
+
 def cmd_review(vault, args):
     notes = knowledge_of(vault)
     show("Your [!fix] requests (note, body line)",
@@ -573,7 +920,67 @@ def cmd_review(vault, args):
     return 0
 
 
+def _link_fix_key(value):
+    """Key used only for conservative broken-link repair."""
+    name = Path(link_name(value)).name
+    if name.casefold().endswith(".md"):
+        name = name[:-3]
+    name = re.sub(r"^\d{14}(?:[\s_-]+)?", "", name)
+    return re.sub(r"[\s_-]+", "", name.casefold())
+
+
+def _prose_mask(text):
+    """Keep prose positions while blanking fenced code, inline code and comments."""
+    raw_lines = text.split("\n")
+    visible_lines = strip_fences(text).split("\n")
+    masked = "\n".join(raw if visible else " " * len(raw)
+                       for raw, visible in zip(raw_lines, visible_lines))
+
+    def blank(match):
+        return "".join("\n" if char == "\n" else " " for char in match.group(0))
+
+    masked = re.sub(r"<!--.*?-->|%%.*?%%", blank, masked, flags=re.S)
+    return re.sub(r"(`+)(?:(?!\1).)+\1", blank, masked)
+
+
+def _fix_broken_links(vault):
+    candidates = {}
+    for rel in vault.notes:
+        key = _link_fix_key(rel)
+        if key:
+            candidates.setdefault(key, []).append(rel)
+    for rel, note in list(vault.notes.items()):
+        if not vault.writable(rel) or not vault.untouched(rel):
+            continue
+        body, mask = note.body, _prose_mask(note.body)
+        replacements = []
+        for match in WIKILINK.finditer(mask):
+            content = note.body[match.start(1):match.end(1)]
+            old = link_name(content)
+            if not old or vault.resolve(old):
+                continue
+            matches = candidates.get(_link_fix_key(old), [])
+            if len(matches) != 1:
+                continue
+            split = re.search(r"(?<!\\)[|#^]", content)
+            suffix = content[split.start():] if split else ""
+            new_content = matches[0][:-3] + suffix
+            replacements.append((match.start(1), match.end(1), content, new_content))
+        if not replacements:
+            continue
+        for start, end, old, new in reversed(replacements):
+            body = body[:start] + new + body[end:]
+        newline = "\r\n" if b"\r\n" in vault.path(rel).read_bytes() else "\n"
+        vault.write(rel, merge_note(vault.read_text(rel), {}, body).replace("\n", newline))
+        vault.record(rel)
+        for _, _, old, new in replacements:
+            print(f"fixed: {rel}: [[{old}]] -> [[{new}]]")
+
+
 def cmd_lint(vault, args):
+    if args.fix:
+        _fix_broken_links(vault)
+        vault = Vault(vault.root)
     errors, warnings = [], []
     notes = knowledge_of(vault)
     allowed = vault.topics()
@@ -648,6 +1055,8 @@ def cmd_index(vault, args):
         for rel, note in sorted(groups[topic], key=lambda p: (trust(p[1]) == "draft", p[1].title)):
             mark = {"draft": "~", "archived": "–"}.get(trust(note), "✓")
             title = re.sub(r"[\[\]|]", " ", note.title).strip()
+            if contested_items(note):
+                title += " ⚠"
             summary = WIKILINK.sub(r"\1", first_line(note.body))
             count = len(as_list(note.meta.get("sources")))
             lines.append(f"- {mark} [[{rel[:-3]}|{title}]]: {summary} ({count} source{'s' * (count != 1)})")
@@ -708,10 +1117,17 @@ def build_parser():
     c = add("reject", cmd_reject, "close a proposal without applying it")
     c.add_argument("proposal")
     c.add_argument("--reason", required=True)
+    add("decide", cmd_decide, "apply proposal decisions set by the human in Obsidian")
     c = add("resolve-fix", cmd_resolve_fix, "mark a [!fix] callout as handled")
     c.add_argument("note")
     c.add_argument("--line", type=int, required=True, help="body line shown by review")
     c.add_argument("--outcome", choices=("accepted", "partial", "rejected"), required=True)
+    c.add_argument("--reason", required=True)
+    c = add("correct", cmd_correct, "apply a human [!fix] correction after checking its evidence")
+    c.add_argument("note")
+    c.add_argument("--line", type=int, required=True, help="body line shown by review or health")
+    c.add_argument("--edits", required=True, help="JSON file containing [{old, new}]")
+    c.add_argument("--outcome", choices=("accepted", "partial"), required=True)
     c.add_argument("--reason", required=True)
     c = add("search", cmd_search, "search notes, trusted ones first")
     c.add_argument("terms", nargs="*")
@@ -724,8 +1140,11 @@ def build_parser():
     c.add_argument("--all", action="store_true", help="include already verified notes")
     c = add("review", cmd_review, "what is waiting for you or the agent")
     c.add_argument("--limit", type=int, default=20)
+    c = add("health", cmd_health, "read-only JSON health report")
+    c.add_argument("--stale-days", type=int, default=365)
     c = add("lint", cmd_lint, "links, frontmatter, vocabulary, duplicates, orphans")
     c.add_argument("--max-chars", type=int, default=6000)
+    c.add_argument("--fix", action="store_true", help="repair uniquely matched links in untouched agent notes")
     add("index", cmd_index, "regenerate the wiki index")
     return parser
 
