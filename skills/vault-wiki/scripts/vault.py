@@ -305,7 +305,8 @@ def safe_name(text, limit=60):
     if len(text) > limit:  # cut between words where there are any
         cut = text[:limit + 1].rsplit(" ", 1)[0]
         text = cut if len(cut) > limit // 2 else text[:limit]
-    return text.strip(" .") or "untitled"
+    text = re.sub(r"\.md$", "-md", text.strip(" ."), flags=re.I)     # "x.md.md" is a file no link can find
+    return text or "untitled"
 
 
 # ---------------------------------------------------------------- settings

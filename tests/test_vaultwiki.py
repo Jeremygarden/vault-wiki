@@ -620,6 +620,13 @@ class SafetyTests(Base):
 
 
 class ShortSourceTests(Base):
+    def test_a_title_ending_in_md_still_makes_a_linkable_file(self):
+        source = self.tmp / "a.txt"
+        source.write_text("A guide to writing an agent instruction file that every coding agent can read. " * 2, "utf-8")
+        made = json.loads(self.run_ok("capture", "--title", "Universal AGENTS.md", "--url", "https://a.example/x",
+                                      "--text-file", source).strip().splitlines()[-1])
+        self.assertFalse(made["card"][:-3].lower().endswith(".md"), made["card"])
+
     def test_a_script_can_ask_which_folders_the_vault_uses(self):
         found = json.loads(self.run_ok("settings"))
         self.assertEqual((found["sources"], found["ai_writes"]), ("10_Sources", ["10_Sources", "03_Knowledge"]))
