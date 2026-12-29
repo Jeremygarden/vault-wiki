@@ -635,7 +635,7 @@ def cmd_search(vault, args):
         if args.status and trust(note) != args.status:
             continue
         head = " ".join([note.title, Path(rel).stem] + [str(a) for a in as_list(note.meta.get("aliases"))]).casefold()
-        tags = " ".join(str(v) for k in ("topics", "entities") for v in as_list(note.meta.get(k))).casefold()
+        tags = " ".join(str(v) for k in ("topics", "entities", "tags") for v in as_list(note.meta.get(k))).casefold()
         body = note.body.casefold()
         score = 0
         for needles, required in units:

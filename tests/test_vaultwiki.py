@@ -618,6 +618,11 @@ class VaultTests(Base):
         source.write_text("word " * 200_000, "utf-8")
         self.assertIn("split", self.refused("capture", "--title", "book", "--text-file", source))
 
+    def test_search_finds_a_note_by_its_tags(self):
+        self.file("03_Knowledge/s.md", "---\ntitle: 运动与恢复\nstatus: verified\ntags: [睡眠不足, sleep-deprivation]\n---\n正文。\n")
+        for words in ("睡眠不足", "sleep deprivation"):
+            self.assertIn("03_Knowledge/s.md", self.run_ok("search", words))
+
     def test_search_puts_verified_first(self):
         self.file("03_Knowledge/a.md", "---\ntitle: 睡眠 draft\nstatus: draft\n---\n睡眠\n")
         self.file("03_Knowledge/b.md", "---\ntitle: other\nstatus: verified\n---\n提到睡眠\n")

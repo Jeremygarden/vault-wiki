@@ -15,7 +15,8 @@ topics: []                   # 1-4 values from vocabulary.md
 entities: []                 # names or quoted "[[links]]"
 related: []
 sources: []                  # cards or notes supporting a knowledge page
-aliases: []
+aliases: []                  # other names or everyday questions this page answers
+tags: []                     # search keywords, Chinese and English, no spaces
 ai_processed: true
 ---
 ```
