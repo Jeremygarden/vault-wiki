@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "vault-wiki" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -112,6 +114,36 @@ class CaptureTests(Base):
     def test_windows_hostile_title(self):
         card = self.capture(title='A/B: "what?" <now> | [[x]] #1.')["card"]
         self.assertFalse(set('<>:"\\|?*[]#') & set(Path(card).name))
+
+    def test_capture_can_use_title_only_file_names(self):
+        settings = self.read("vault-wiki.md").replace("timestamp_names: true", "timestamp_names: false")
+        self.file("vault-wiki.md", settings)
+        made = self.capture(title="Sleep and injury")
+        self.assertEqual(made["card"], "10_Sources/Sleep and injury.md")
+        self.assertEqual(made["snapshot"], "99_Archive/clippings/Sleep and injury-snapshot.md")
+        self.assertRegex(str(parse_note(self.read(made["card"]))[0]["id"]), r"^\d{14}$")
+
+    def test_capture_id_is_unique_across_frontmatter_ids(self):
+        fixed = datetime(2026, 1, 2, 3, 4, 5)
+        self.file("02_Areas/human-name.md", "---\nid: '20260102030405'\n---\nMine.\n")
+        with mock.patch.object(vaultwiki, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = fixed
+            made = self.capture(title="No timestamp collision")
+        self.assertEqual(str(parse_note(self.read(made["card"]))[0]["id"]), "20260102030406")
+
+    def test_title_only_names_avoid_case_insensitive_collisions_anywhere(self):
+        self.file("vault-wiki.md", self.read("vault-wiki.md").replace("timestamp_names: true", "timestamp_names: false"))
+        self.file("02_Areas/sLEEP AND INJURY.md", "Mine.\n")
+        self.file("01_Projects/SLEEP AND INJURY-SNAPSHOT.md", "Mine.\n")
+        made = self.capture(title="Sleep and injury")
+        self.assertEqual(made["card"], "10_Sources/Sleep and injury 2.md")
+        self.assertEqual(made["snapshot"], "99_Archive/clippings/Sleep and injury-snapshot 2.md")
+
+    def test_title_only_names_avoid_windows_device_names(self):
+        self.file("vault-wiki.md", self.read("vault-wiki.md").replace("timestamp_names: true", "timestamp_names: false"))
+        made = self.capture(title="CON")
+        self.assertEqual(made["card"], "10_Sources/_CON.md")
+        self.assertEqual(made["snapshot"], "99_Archive/clippings/_CON-snapshot.md")
 
 
 class GuardTests(Base):
@@ -783,6 +815,25 @@ class CustomLayoutTests(Base):
         self.run_ok("init")
 
 
+class EntityHubTests(Base):
+    def setUp(self):
+        super().setUp()
+        settings = self.read("vault-wiki.md").replace("  - knowledge\n", "  - knowledge\n  - 04_Entities\n")
+        self.file("vault-wiki.md", settings)
+        self.file("04_Entities/Acme.md", dump_note(
+            {"title": "Acme", "type": "entity", "status": "draft", "ai_processed": True},
+            "```dataview\nLIST FROM [[Acme]]\n```"))
+
+    def test_maintenance_commands_ignore_generated_entity_hubs(self):
+        lint = self.run_ok("lint")
+        self.assertNotIn("frontmatter is missing", lint)
+        health = json.loads(self.run_ok("health"))
+        self.assertTrue(all("04_Entities/Acme.md" not in str(value) for value in health.values()))
+        self.assertIn("checked 0 note(s), 0 with findings", self.run_ok("check", "--all"))
+        self.run_ok("index")
+        self.assertNotIn("04_Entities/Acme", self.read("90_System/wiki-index.md"))
+
+
 class SettingsTests(Base):
     def settings(self, **values):
         lines = ["---", "type: vaultwiki-settings"]
@@ -796,10 +847,17 @@ class SettingsTests(Base):
     def test_init_writes_the_defaults_for_the_human_to_edit(self):
         meta, _ = parse_note(self.read("vault-wiki.md"))
         self.assertEqual((meta["knowledge"], meta["ai_writes"]), ("03_Knowledge", ["sources", "knowledge"]))
+        self.assertIs(meta["timestamp_names"], True)
+
+    def test_settings_reports_timestamp_names(self):
+        self.assertIs(json.loads(self.run_ok("settings"))["timestamp_names"], True)
+        self.settings(timestamp_names="false")
+        self.assertIs(json.loads(self.run_ok("settings"))["timestamp_names"], False)
 
     def test_unsafe_or_misspelled_settings_are_refused(self):
         for values in ({"knowledge": "../out"}, {"knowlege": "Wiki"}, {"ai_writes": ["90_System"]},
-                       {"ai_writes": ["."]}, {"system": "/etc"}, {"sources": "99_Archive/clippings"}):
+                       {"ai_writes": ["."]}, {"system": "/etc"}, {"sources": "99_Archive/clippings"},
+                       {"timestamp_names": "sometimes"}):
             self.settings(**values)
             self.refused("review")
 

@@ -24,7 +24,8 @@ ai_processed: true
 Source cards also use `snapshot`, `source_url`, `source_author`, `published_at`, `captured_at`,
 `content_sha` and optional `basis` (`full-text`, `transcript`, `excerpt`, `abstract`, `post`).
 Capture owns those values. An entity may name a page that does not exist; `health` suggests one
-after at least three notes name it.
+after at least three notes name it. Generated entity hubs use `type: entity`; maintenance commands
+ignore these draft Dataview navigation pages rather than treating them as knowledge pages.
 
 ## Evidence
 
@@ -75,6 +76,10 @@ a changed target stays open and appears in `failed`.
 ## Settings
 
 `vault-wiki.md` at the vault root is written by `init` and changed only by the human. It may set
-`inbox`, `sources`, `knowledge`, `system`, `snapshots`, `my_folders`, `ai_writes`, `my_headings`
-and `reference_headings`. Missing values use safe defaults. Unknown, malformed, absolute or
-overlapping paths are refused rather than guessed.
+`inbox`, `sources`, `knowledge`, `system`, `snapshots`, `my_folders`, `ai_writes`, `my_headings`,
+`reference_headings` and `timestamp_names`. `timestamp_names` is a boolean and defaults to `true`,
+which prefixes captured card and snapshot names with their ID. When `false`, capture uses a
+Windows-safe title (`-snapshot` remains on snapshots) and appends ` 2`, ` 3`, and so on when that
+case-insensitive Markdown file name exists anywhere in the vault. IDs remain in frontmatter and
+remain unique. Missing values use safe defaults. Unknown, malformed, absolute or overlapping paths
+are refused rather than guessed.

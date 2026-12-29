@@ -59,7 +59,12 @@ def settings_note(assignments):
         key, separator, value = item.partition("=")
         if not separator or key not in DEFAULTS:
             raise VaultError(f"--set takes key=value with one of: {', '.join(DEFAULTS)}")
-        chosen[key] = [v.strip() for v in value.split(",") if v.strip()] if isinstance(DEFAULTS[key], list) else value
+        if isinstance(DEFAULTS[key], list):
+            chosen[key] = [v.strip() for v in value.split(",") if v.strip()]
+        elif isinstance(DEFAULTS[key], bool) and value.casefold() in ("true", "false"):
+            chosen[key] = value.casefold() == "true"
+        else:
+            chosen[key] = value
     found = resolve_settings(chosen)
     found["ai_writes"] = chosen.get("ai_writes", DEFAULTS["ai_writes"])  # keep the names, not today's folders
     return dump_note({"type": "vaultwiki-settings", **{key: found[key] for key in DEFAULTS}}, SETTINGS_HELP)
@@ -119,7 +124,8 @@ def neutralize(text):
 
 def new_id(vault):
     stamp = datetime.now()
-    taken = {Path(r).name[:14] for r in vault.files()}
+    taken = {str(note.meta.get("id")) for note in vault.notes.values() if note.meta.get("id") is not None}
+    taken.update(Path(rel).name[:14] for rel in vault.files())
     value = int(stamp.strftime("%Y%m%d%H%M%S"))
     while str(value) in taken:
         value += 1
@@ -140,6 +146,16 @@ def refuse_repeat(vault, url, content_sha):
                          "Pass --again only if they ask for it")
 
 
+def available_markdown_name(vault, stem):
+    """A vault-wide unique Markdown file name, using Windows' case-insensitive rules."""
+    used = {Path(rel).name.casefold() for rel in vault.files() if rel.casefold().endswith(".md")}
+    candidate, number = stem, 1
+    while f"{candidate}.md".casefold() in used:
+        number += 1
+        candidate = f"{stem} {number}"
+    return candidate
+
+
 def cmd_capture(vault, args):
     text = Path(args.text_file).expanduser().read_text("utf-8-sig", errors="replace").replace("\r\n", "\n").strip()
     floor = 20 if args.basis == "post" else 80  # a post is short; anything else that short is a failed fetch
@@ -154,8 +170,14 @@ def cmd_capture(vault, args):
         refuse_repeat(vault, url, content_sha)
     note_id = new_id(vault)
     title = re.sub(r"\s+", " ", args.title).strip()
-    name = f"{note_id}-{safe_name(title)}"
-    snapshot, card = f"{vault.snapshots}/{name}-snapshot.md", f"{vault.sources}/{name}.md"
+    title_name = safe_name(title)
+    if vault.timestamp_names:
+        card_name, snapshot_name = f"{note_id}-{title_name}", f"{note_id}-{title_name}-snapshot"
+    else:
+        card_name = available_markdown_name(vault, title_name)
+        snapshot_name = available_markdown_name(vault, title_name + "-snapshot")
+    snapshot = f"{vault.snapshots}/{snapshot_name}.md"
+    card = f"{vault.sources}/{card_name}.md"
     vault.write(snapshot, dump_note({"type": "snapshot", "source_url": args.url or "", "content_sha": content_sha,
                                      "card": f"[[{card[:-3]}]]", "ai_processed": False},
                                     f"# {title}\n\n{neutralize(text)}"))
@@ -591,7 +613,7 @@ def knowledge_of(vault):
         return note.status == "archived" and rel in written and written[rel] == vault.digest(rel)
 
     return {r: n for r, n in vault.notes.items()
-            if not r.startswith((vault.system + "/", vault.snapshots + "/"))
+            if n.kind != "entity" and not r.startswith((vault.system + "/", vault.snapshots + "/"))
             and r != SETTINGS and Path(r).name.lower() not in SPECIAL_NAMES and not retired(r, n)}
 
 
@@ -654,7 +676,8 @@ def cmd_search(vault, args):
 
 
 def ai_notes(vault):
-    return [n for r, n in vault.notes.items() if vault.writable(r) and n.meta.get("ai_processed") is True]
+    return [n for r, n in vault.notes.items()
+            if n.kind != "entity" and vault.writable(r) and n.meta.get("ai_processed") is True]
 
 
 def cmd_check(vault, args):
@@ -706,7 +729,8 @@ def citations(vault):
 
 def cmd_settings(vault, args):
     """For scripts: the folders this vault really uses."""
-    print(json.dumps({key: getattr(vault, key) for key in (*FOLDERS, "my_folders", "ai_writes")}, ensure_ascii=False))
+    print(json.dumps({key: getattr(vault, key) for key in (*FOLDERS, "timestamp_names", "my_folders", "ai_writes")},
+                     ensure_ascii=False))
     return 0
 
 

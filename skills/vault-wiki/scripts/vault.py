@@ -17,6 +17,7 @@ DEFAULTS = {
     "knowledge": "03_Knowledge",
     "system": "90_System",
     "snapshots": "99_Archive/clippings",
+    "timestamp_names": True,
     "my_folders": ["01_Projects", "02_Areas"],
     "ai_writes": ["sources", "knowledge"],
     "my_headings": ["我的思考与反驳（人类专属区） / My thinking", "我的思考", "My thinking", "My notes"],
@@ -306,6 +307,10 @@ def safe_name(text, limit=60):
         cut = text[:limit + 1].rsplit(" ", 1)[0]
         text = cut if len(cut) > limit // 2 else text[:limit]
     text = re.sub(r"\.md$", "-md", text.strip(" ."), flags=re.I)     # "x.md.md" is a file no link can find
+    reserved = {"con", "prn", "aux", "nul", "clock$", *(f"com{n}" for n in range(1, 10)),
+                *(f"lpt{n}" for n in range(1, 10))}
+    if text.split(".", 1)[0].casefold() in reserved:
+        text = "_" + text
     return text or "untitled"
 
 
@@ -345,6 +350,10 @@ def resolve_settings(meta):
     if unknown:
         raise VaultError(f"{SETTINGS}: unknown setting(s) {', '.join(unknown)}. Known: {', '.join(DEFAULTS)}")
     found = {key: _folder(meta.get(key) or DEFAULTS[key], key) for key in FOLDERS}
+    timestamp_names = meta.get("timestamp_names", DEFAULTS["timestamp_names"])
+    if not isinstance(timestamp_names, bool):
+        raise VaultError(f"{SETTINGS}: `timestamp_names` must be true or false")
+    found["timestamp_names"] = timestamp_names
     found["my_folders"] = [_folder(v, "my_folders") for v in as_list(meta.get("my_folders", DEFAULTS["my_folders"]))]
     for key in ("my_headings", "reference_headings"):
         words = [str(v).strip().lstrip("#").strip() for v in as_list(meta.get(key))]
