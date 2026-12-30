@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline';
 import { findPython } from '../bin/python.mjs';
@@ -85,7 +85,7 @@ function start() {
   function run(name, a) {
     if (name === 'guide') {
       const files = [join(core, 'SKILL.md'), ...readdirSync(join(core, 'references')).filter((n) => n.endsWith('.md')).sort().map((n) => join(core, 'references', n))];
-      return { content: [{ type: 'text', text: files.map((f) => `# ${f.slice(core.length + 1)}\n${readFileSync(f, 'utf8')}`).join('\n\n') }], structuredContent: { exitCode: 0 }, isError: false };
+      return { content: [{ type: 'text', text: files.map((f) => `# ${relative(core, f).replaceAll('\\', '/')}\n${readFileSync(f, 'utf8')}`).join('\n\n') }], structuredContent: { exitCode: 0 }, isError: false };
     }
     if (name === 'read_note') return invoke(helper, [vault, a.path]);
     const opts = [`--vault=${vault}`, name.replaceAll('_', '-')];
