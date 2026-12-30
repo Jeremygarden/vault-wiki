@@ -66,6 +66,11 @@ function isOurSkill(folder) {
       .filter((entry) => entry.name !== '__pycache__' && !entry.name.endsWith('.pyc'))
       .map((entry) => [entry.name, entry]));
     return readdirSync(installed, { withFileTypes: true }).every((entry) => {
+      // Running the skill leaves Python caches behind, and Finder adds .DS_Store; neither is user work.
+      if (entry.isFile() && entry.name === '.DS_Store') return true;
+      if (entry.isDirectory() && entry.name === '__pycache__') {
+        return readdirSync(join(installed, entry.name)).every((name) => name.endsWith('.pyc'));
+      }
       const original = allowed.get(entry.name);
       if (!original || entry.isSymbolicLink()) return false;
       if (entry.isDirectory()) return original.isDirectory() && knownEntries(join(installed, entry.name), join(bundled, entry.name));
@@ -97,7 +102,7 @@ function install(args) {
   if (existsSync(target)) {
     if (!force) throw new Error(`${target} exists; use --force only to replace a vault-wiki skill`);
     if (!lstatSync(target).isDirectory() || !isOurSkill(target)) {
-      throw new Error(`Refusing to replace a folder that is not a vault-wiki skill: ${target}`);
+      throw new Error(`Refusing to replace ${target}: it is not a vault-wiki skill, or it holds files this package did not install. Move them or remove the folder yourself.`);
     }
   }
   const parent = dirname(target);

@@ -50,6 +50,17 @@ test('force refuses a lookalike skill with unrelated files', () => {
   assert.equal(readFileSync(join(target, 'personal.md'), 'utf8'), 'keep this');
 });
 
+test('force upgrades a skill that has been used (Python caches, .DS_Store)', () => {
+  const { base, home } = fixture();
+  const target = join(base, '.agents', 'skills', 'vault-wiki');
+  assert.equal(cli(['install', '--dir', base], home).status, 0);
+  mkdirSync(join(target, 'scripts', '__pycache__'));
+  writeFileSync(join(target, 'scripts', '__pycache__', 'vault.cpython-312.pyc'), 'cache');
+  writeFileSync(join(target, '.DS_Store'), '');
+  const result = cli(['install', '--dir', base, '--force'], home);
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('install locations, no overwrite without force, identity check, symlink refusal', (t) => {
   const { base, home } = fixture();
   for (const [agent, folder] of Object.entries({ claude: '.claude', codex: '.agents', cursor: '.cursor', agents: '.agents' })) {
