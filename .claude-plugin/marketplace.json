@@ -1,0 +1,12 @@
+{
+  "name": "vault-wiki",
+  "description": "The Vault Wiki skill for Claude Code.",
+  "owner": { "name": "Jeremygarden" },
+  "plugins": [
+    {
+      "name": "vault-wiki",
+      "source": "./",
+      "description": "Maintain a source-grounded Obsidian wiki."
+    }
+  ]
+}

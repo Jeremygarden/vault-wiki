@@ -1,0 +1,10 @@
+{
+  "name": "vault-wiki",
+  "displayName": "Vault Wiki",
+  "version": "2.0.0",
+  "description": "Maintain a source-grounded Obsidian wiki with the vault-wiki skill.",
+  "author": { "name": "Jeremygarden" },
+  "homepage": "https://jeremygarden.github.io/vault-wiki/",
+  "repository": "https://github.com/Jeremygarden/vault-wiki",
+  "license": "MIT"
+}
