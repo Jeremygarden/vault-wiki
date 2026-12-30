@@ -57,8 +57,22 @@ function isOurSkill(folder) {
   const marker = join(folder, 'SKILL.md');
   if (isLink(marker) || !existsSync(marker) || !lstatSync(marker).isFile()) return false;
   const text = readFileSync(marker, 'utf8');
-  return /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1]
-    .split(/\r?\n/).some((line) => /^name:\s*vault-wiki\s*$/.test(line)) === true;
+  if (/^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1]
+    .split(/\r?\n/).some((line) => /^name:\s*vault-wiki\s*$/.test(line)) !== true) return false;
+  // --force replaces only a recognisable skill, never user files tucked inside it.
+  if (!existsSync(join(folder, 'scripts', 'vaultwiki.py'))) return false;
+  function knownEntries(installed, bundled) {
+    const allowed = new Map(readdirSync(bundled, { withFileTypes: true })
+      .filter((entry) => entry.name !== '__pycache__' && !entry.name.endsWith('.pyc'))
+      .map((entry) => [entry.name, entry]));
+    return readdirSync(installed, { withFileTypes: true }).every((entry) => {
+      const original = allowed.get(entry.name);
+      if (!original || entry.isSymbolicLink()) return false;
+      if (entry.isDirectory()) return original.isDirectory() && knownEntries(join(installed, entry.name), join(bundled, entry.name));
+      return entry.isFile() && original.isFile();
+    });
+  }
+  return knownEntries(folder, skill);
 }
 
 function install(args) {
@@ -114,7 +128,7 @@ function install(args) {
 }
 
 function run(program, args, env = process.env) {
-  const child = spawn(program, args, { stdio: 'inherit', env: { ...env, PYTHONDONTWRITEBYTECODE: '1' }, windowsHide: true });
+  const child = spawn(program, args, { stdio: 'inherit', env: { ...env, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }, windowsHide: true });
   const forward = (signal) => { if (child.pid) child.kill(signal); };
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, forward);
   child.on('error', (error) => { console.error(`vault-wiki: ${error.message}`); process.exitCode = 2; });

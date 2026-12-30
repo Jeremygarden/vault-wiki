@@ -17,9 +17,18 @@ function fixture() {
   for (const dir of [vault, home, outside]) mkdirSync(dir);
   return { base, vault, home, outside };
 }
-function session(vault, home) {
+function symlinkIfAllowed(source, target, type, t) {
+  try { symlinkSync(source, target, type); return true; }
+  catch (error) {
+    if (!['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) throw error;
+    t.diagnostic('Symlink assertion unavailable on this host');
+    return false;
+  }
+}
+function session(vault, home, env = {}) {
   const child = spawn(process.execPath, [bin, 'mcp', '--vault', vault], {
-    env: { ...process.env, HOME: home, TMPDIR: resolve(root, '../tmp') }, stdio: 'pipe',
+    env: { ...process.env, HOME: home, USERPROFILE: home, HERMES_HOME: join(home, '.hermes'),
+      TMPDIR: resolve(root, '../tmp'), TMP: resolve(root, '../tmp'), TEMP: resolve(root, '../tmp'), ...env }, stdio: 'pipe',
   });
   const pending = new Map();
   let id = 0;
@@ -76,18 +85,19 @@ test('MCP lifecycle, protocol errors, schemas, results, temp cleanup and confine
   assert.equal((await s.call('put', { target: '../outside/exfil.md', content: draft })).result.structuredContent.exitCode, 3);
   assert.equal((await s.call('read_note', { path: '../outside/secret.md' })).result.structuredContent.exitCode, 3);
   writeFileSync(join(outside, 'secret.md'), 'secret');
-  symlinkSync(join(outside, 'secret.md'), join(vault, 'alias.md'));
-  assert.equal((await s.call('read_note', { path: 'alias.md' })).result.structuredContent.exitCode, 3);
-  symlinkSync(outside, join(vault, '10_Sources/link'));
-  assert.equal((await s.call('put', { target: '10_Sources/link/escape.md', content: draft })).result.structuredContent.exitCode, 3);
+  if (symlinkIfAllowed(join(outside, 'secret.md'), join(vault, 'alias.md'), 'file', t))
+    assert.equal((await s.call('read_note', { path: 'alias.md' })).result.structuredContent.exitCode, 3);
+  if (symlinkIfAllowed(outside, join(vault, '10_Sources/link'), 'dir', t))
+    assert.equal((await s.call('put', { target: '10_Sources/link/escape.md', content: draft })).result.structuredContent.exitCode, 3);
   const isolated = fixture();
   const escaped = session(isolated.vault, isolated.home);
   t.after(() => escaped.child.kill());
   await ready(escaped);
   mkdirSync(join(isolated.vault, '99_Archive'));
-  symlinkSync(outside, join(isolated.vault, '99_Archive/clippings'));
-  assert.equal((await escaped.call('capture', { title: 'Escape', text: 'Another full demonstration source with original text. '.repeat(4) })).result.structuredContent.exitCode, 3);
-  assert.deepEqual(readdirSync(outside), ['secret.md']);
+  if (symlinkIfAllowed(outside, join(isolated.vault, '99_Archive/clippings'), 'dir', t)) {
+    assert.equal((await escaped.call('capture', { title: 'Escape', text: 'Another full demonstration source with original text. '.repeat(4) })).result.structuredContent.exitCode, 3);
+    assert.deepEqual(readdirSync(outside), ['secret.md']);
+  }
   const note = join(vault, 'human.md');
   writeFileSync(note, '---\nid: x\ntitle: x\ntype: source\nstatus: draft\n---\n\nThe year 2049 is unverified.\n');
   const findings = (await s.call('check', { paths: ['human.md'] })).result;
@@ -96,6 +106,17 @@ test('MCP lifecycle, protocol errors, schemas, results, temp cleanup and confine
   assert.equal((await s.call('retire', { note: 'human.md' })).result.structuredContent.exitCode, 3);
   assert.equal((await s.call('put', { target: card, content: 'invalid' })).result.structuredContent.exitCode, 3);
   assert.match(readFileSync(join(vault, card), 'utf8'), /status: draft/);
+});
+
+test('MCP Python helpers preserve Unicode even under a non-UTF-8 code page', async (t) => {
+  const { vault, home } = fixture();
+  writeFileSync(join(vault, '汉字.md'), '你好，世界 🌍\n');
+  const s = session(vault, home, { PYTHONIOENCODING: 'cp1252' });
+  t.after(() => s.child.kill());
+  await ready(s);
+  const result = (await s.call('read_note', { path: '汉字.md' })).result;
+  assert.equal(result.structuredContent.exitCode, 0, JSON.stringify(result));
+  assert.equal(result.structuredContent.stdout, '你好，世界 🌍\n');
 });
 
 test('every string field treats reserved options as data, never CLI options', async (t) => {

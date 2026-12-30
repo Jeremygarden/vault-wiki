@@ -19,7 +19,7 @@ function fixture() {
 }
 function cli(args, home, env = {}) {
   return spawnSync(process.execPath, [bin, ...args], {
-    encoding: 'utf8', env: { ...process.env, HOME: home, ...env }, cwd: home,
+    encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, HERMES_HOME: join(home, '.hermes'), ...env }, cwd: home,
   });
 }
 
@@ -39,7 +39,18 @@ test('help, version, interpreter fallback, passthrough and exact core exit codes
   assert.match(refusal.stderr, /REFUSED/);
 });
 
-test('install locations, no overwrite without force, identity check, symlink refusal', () => {
+test('force refuses a lookalike skill with unrelated files', () => {
+  const { base, home } = fixture();
+  const target = join(base, '.agents', 'skills', 'vault-wiki');
+  mkdirSync(target, { recursive: true });
+  writeFileSync(join(target, 'SKILL.md'), '---\nname: vault-wiki\n---\n');
+  writeFileSync(join(target, 'personal.md'), 'keep this');
+  const result = cli(['install', '--dir', base, '--force'], home);
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.equal(readFileSync(join(target, 'personal.md'), 'utf8'), 'keep this');
+});
+
+test('install locations, no overwrite without force, identity check, symlink refusal', (t) => {
   const { base, home } = fixture();
   for (const [agent, folder] of Object.entries({ claude: '.claude', codex: '.agents', cursor: '.cursor', agents: '.agents' })) {
     const project = join(base, `project-${agent}`);
@@ -57,7 +68,14 @@ test('install locations, no overwrite without force, identity check, symlink ref
   const real = join(base, 'untouched');
   mkdirSync(real);
   const link = join(base, 'link');
-  symlinkSync(real, link, 'dir');
+  try { symlinkSync(real, link, 'dir'); }
+  catch (error) {
+    if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
+      t.diagnostic('Symlink assertion unavailable on this host');
+      return;
+    }
+    throw error;
+  }
   const result = cli(['install', '--dir', link, '--force'], home);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /symlink/);

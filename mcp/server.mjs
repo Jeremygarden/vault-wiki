@@ -80,7 +80,7 @@ function start() {
   function invoke(scriptPath, options) {
     return cliResult(spawnSync(program, [...prefix, scriptPath, ...options],
       { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024, windowsHide: true,
-        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } }));
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } }));
   }
   function run(name, a) {
     if (name === 'guide') {
