@@ -154,7 +154,7 @@ function start() {
     try {
       if (method === 'initialize') {
         if (!request.params || typeof request.params.protocolVersion !== 'string') throw new Error('protocolVersion is required');
-        initialized = false;
+        initialized = true;
         send({ id, result: { protocolVersion: protocols.includes(request.params.protocolVersion) ? request.params.protocolVersion : protocols[0],
           capabilities: { tools: {} }, serverInfo: { name: 'vault-wiki', version }, instructions } });
       } else if (method === 'ping') send({ id, result: {} });
