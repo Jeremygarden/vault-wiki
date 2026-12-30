@@ -131,6 +131,9 @@ td { width: 31%; }
 /* Commands */
 .cmd { display: flex; align-self: start; min-width: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; }
 .cmd pre { flex: 1; min-width: 0; padding: .8rem 1rem; font-size: .875rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Commands break between these parts; inline-block adds no newline when selected by hand. */
+.cmd span { display: inline-block; max-width: 100%; }
+.steps { display: grid; gap: .75rem; min-width: 0; }
 .json pre { white-space: pre; overflow-x: auto; overflow-wrap: normal; }
 .lead-cmd { border-color: var(--ink); }
 .copy { flex: none; min-width: 4.75rem; min-height: 46px; padding: 0 1rem; border: 0; border-left: 1px solid var(--rule); background: none; color: inherit; font: 600 .875rem var(--sans); cursor: pointer; align-self: stretch; }
@@ -156,6 +159,11 @@ footer p:last-child { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
   tbody th, td { width: auto; padding: 0; border: 0; }
   td { position: relative; margin-top: .5rem; padding-left: 4.25rem; }
   td::before { content: attr(data-who); position: absolute; left: 0; font-weight: 700; }
+}
+@media (max-width: 30rem) {
+  .cmd { flex-direction: column; }
+  .cmd pre { flex: none; }
+  .copy { border-left: 0; border-top: 1px solid var(--rule); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .hero .ring svg { animation: draw .55s .35s cubic-bezier(.3, 0, .2, 1) backwards; }

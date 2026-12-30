@@ -41,7 +41,7 @@
     <h1><span>The AI writes in&nbsp;pencil.</span> <span>You hold <em>the&nbsp;pen.</em></span></h1>
     <p class="promise">vault-wiki lets your AI agent keep a wiki in your own Obsidian vault. It saves each source, drafts the pages, and checks numbers, dates and quotes against the originals. Only you mark a page verified.</p>
     <div class="cmd lead-cmd">
-      <pre><code>npx github:Jeremygarden/vault-wiki install --agent claude</code></pre>
+      <pre><code><span>npx -y --allow-git=root</span> <span>github:Jeremygarden/vault-wiki</span> <span>install --agent claude</span></code></pre>
     </div>
     <p class="aside">Or use <a href="#install">MCP, the Claude Code plugin, Hermes or another agent</a>.</p>
   </div>
@@ -183,38 +183,45 @@ proposal: 90_System/proposals/20261230075651-Voyager 1.md <strong>(target unchan
   </div>
   <div class="ways">
     <div class="way">
-      <div class="gloss"><h3>npx</h3><p>Copies the skill into your agent's skills folder. <code>--agent</code> also takes <code>codex</code>, <code>cursor</code> or <code>agents</code>.</p></div>
-      <div class="cmd"><pre><code>npx github:Jeremygarden/vault-wiki install --agent claude</code></pre></div>
+      <div class="gloss"><h3>npx</h3><p>Copies the skill into your agent's skills folder. <code>--agent</code> also takes <code>codex</code>, <code>cursor</code> or <code>agents</code>. Then set <code>OBSIDIAN_VAULT_PATH</code> to your vault.</p></div>
+      <div class="cmd"><pre><code><span>npx -y --allow-git=root</span> <span>github:Jeremygarden/vault-wiki</span> <span>install --agent claude</span></code></pre></div>
     </div>
     <div class="way">
       <div class="gloss"><h3>Claude Code plugin</h3><p>Run both inside Claude Code.</p></div>
-      <div class="cmd"><pre><code>/plugin marketplace add Jeremygarden/vault-wiki
-/plugin install vault-wiki@vault-wiki</code></pre></div>
+      <div class="cmd"><pre><code><span>/plugin marketplace add</span> <span>Jeremygarden/vault-wiki</span>
+<span>/plugin install</span> <span>vault-wiki@vault-wiki</span></code></pre></div>
     </div>
     <div class="way">
-      <div class="gloss"><h3>MCP</h3><p>For any MCP client. Set your own vault path.</p></div>
+      <div class="gloss"><h3>MCP</h3><p>Run the first command once to set up the vault, then add the JSON to your MCP client. Use your own vault path in both.</p><p>The AI gets no approve button here: <code>apply</code>, <code>reject</code> and <code>init</code> are not exposed.</p></div>
+      <div class="steps">
+      <div class="cmd"><pre><code><span>npx -y --allow-git=root</span> <span>github:Jeremygarden/vault-wiki</span> <span>--vault /path/to/vault init</span></code></pre></div>
       <div class="cmd json"><pre tabindex="0" aria-label="MCP configuration"><code>{
   "mcpServers": {
     "vault-wiki": {
       "command": "npx",
-      "args": ["-y", "github:Jeremygarden/vault-wiki",
+      "args": ["-y", "--allow-git=root",
+               "github:Jeremygarden/vault-wiki",
                "mcp", "--vault", "/path/to/vault"]
     }
   }
 }</code></pre></div>
+      </div>
     </div>
     <div class="way">
-      <div class="gloss"><h3>Hermes Agent</h3></div>
-      <div class="cmd"><pre><code>hermes skills install Jeremygarden/vault-wiki/skills/vault-wiki --category note-taking</code></pre></div>
+      <div class="gloss"><h3>Hermes Agent</h3><p>Install, then point it at your vault.</p></div>
+      <div class="steps">
+      <div class="cmd"><pre><code><span>hermes skills install</span> <span>Jeremygarden/vault-wiki/</span><span>skills/vault-wiki</span> <span>--category note-taking</span></code></pre></div>
+      <div class="cmd"><pre><code><span>hermes config set</span> <span>skills.config.vault_wiki.path</span> <span>/path/to/your/vault</span></code></pre></div>
+      </div>
     </div>
     <div class="way">
-      <div class="gloss"><h3>Other agents</h3><p>Any agent that reads skills.</p></div>
-      <div class="cmd"><pre><code>npx skills add Jeremygarden/vault-wiki</code></pre></div>
+      <div class="gloss"><h3>Other agents</h3><p>Any agent that reads skills. Set <code>OBSIDIAN_VAULT_PATH</code> here too.</p></div>
+      <div class="cmd"><pre><code><span>npx skills add</span> <span>Jeremygarden/vault-wiki</span></code></pre></div>
     </div>
   </div>
   <div class="way then">
     <h3>Then tell your agent</h3>
-    <p><q>Set up my vault, then file this link.</q> It looks at your existing folders and asks before creating anything.</p>
+    <p><q>Set up my vault, then file this link.</q> It looks at your existing folders and asks before creating anything. Over MCP, you have already run <code>init</code>, so just give it the link.</p>
   </div>
 </section>
 
