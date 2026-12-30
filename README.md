@@ -54,8 +54,8 @@ See [MCP setup and safety](mcp/README.md). The server does not expose `init`.
 **Claude Code plugin.** In Claude Code, run `/plugin marketplace add Jeremygarden/vault-wiki`,
 then `/plugin install vault-wiki@vault-wiki`. Set `OBSIDIAN_VAULT_PATH` in the shell that launches
 Claude Code (or give the vault path to the skill); run the one-time `init` above, restart Claude
-Code, then check the plugin is enabled and ask the skill to run `settings`. Plugin installation
-and Claude Code integration have not been tested here.
+Code, then check the plugin is enabled and ask the skill to run `settings`. Installing the plugin from GitHub is
+tested; using it inside a live Claude Code session is not yet.
 
 **Hermes Agent.** Install to Hermes's skills directory and configure its vault path (see the
 [Hermes skill docs](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills)):
@@ -67,9 +67,7 @@ hermes skills list
 ```
 
 Run the one-time `init` above; `skills list` should show `vault-wiki`, then ask Hermes to run
-`settings` for that vault. Installation and config readback worked in a throwaway home, but Hermes
-warned that the config key is unrecognized; runtime skill loading and config injection have not
-been verified. If the skill cannot see the path, set `OBSIDIAN_VAULT_PATH` in Hermes's launching
+`settings` for that vault. `hermes config set` warns that the key is unrecognized but saves it. If the skill cannot see the path, set `OBSIDIAN_VAULT_PATH` in Hermes's launching
 environment.
 
 **Other skill-compatible agents.** From the intended project directory, for example with Claude
@@ -216,4 +214,3 @@ is MIT licensed.
 Maintainer only: after reviewing the package, run `npm login` and `npm publish` from the repo
 root. Do not publish from a test vault. After publication, `npx vault-wiki --version` (and
 `npx vault-wiki --vault /path/to/vault init`) works without GitHub or `--allow-git=root` flags.
-Publication has not been performed.
