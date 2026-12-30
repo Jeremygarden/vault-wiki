@@ -6,7 +6,84 @@ keeps the graph healthy. Human review is useful but optional. AI writing remains
 human marks it verified.
 
 Inspired by [Andrej Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f).
-See the [technical overview](docs/OVERVIEW.md).
+See the [website](https://jeremygarden.github.io/vault-wiki/),
+[repository](https://github.com/Jeremygarden/vault-wiki) and
+[technical overview](docs/OVERVIEW.md).
+
+## Quick start
+
+Python 3.10+ (standard library); Node 18+ for the npx CLI and MCP. The npm package is **not yet
+published**. Inspect your vault and confirm folder ownership first; then, **once per vault**,
+run `init` (creates missing settings, folders and templates without migrating existing notes):
+
+```bash
+npx --yes --allow-git=root github:Jeremygarden/vault-wiki --vault /path/to/vault init
+npx --yes --allow-git=root github:Jeremygarden/vault-wiki --vault /path/to/vault settings
+```
+
+Replace `/path/to/vault` with your Obsidian vault. The `settings` JSON confirms the CLI sees it;
+use `--vault /path/to/vault` before any core command, or set `OBSIDIAN_VAULT_PATH` in the
+launching environment. The `--allow-git=root` option is needed by npm 12 for GitHub installs and
+also works on npm 11. To verify the package itself:
+
+```bash
+npx --yes --allow-git=root github:Jeremygarden/vault-wiki --version
+```
+
+Expect `2.0.0`.
+
+**MCP (Claude Desktop, Cursor or other stdio client).** Merge `mcpServers.vault-wiki`
+from this example into Claude Desktop's `claude_desktop_config.json` or the project's
+`.cursor/mcp.json` (or use the whole object if the file is new). Run the one-time `init` above
+**before** starting the client:
+
+```json
+{
+  "mcpServers": {
+    "vault-wiki": {
+      "command": "npx",
+      "args": ["--yes", "--allow-git=root", "github:Jeremygarden/vault-wiki", "mcp", "--vault", "/path/to/vault"]
+    }
+  }
+}
+```
+
+Restart the client; check that `vault-wiki` exposes `guide` and `settings`, then call `settings`.
+See [MCP setup and safety](mcp/README.md). The server does not expose `init`.
+
+**Claude Code plugin.** In Claude Code, run `/plugin marketplace add Jeremygarden/vault-wiki`,
+then `/plugin install vault-wiki@vault-wiki`. Set `OBSIDIAN_VAULT_PATH` in the shell that launches
+Claude Code (or give the vault path to the skill); run the one-time `init` above, restart Claude
+Code, then check the plugin is enabled and ask the skill to run `settings`. Plugin installation
+and Claude Code integration have not been tested here.
+
+**Hermes Agent.** Install to Hermes's skills directory and configure its vault path (see the
+[Hermes skill docs](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills)):
+
+```bash
+hermes skills install Jeremygarden/vault-wiki/skills/vault-wiki --category note-taking
+hermes config set skills.config.vault_wiki.path /path/to/vault
+hermes skills list
+```
+
+Run the one-time `init` above; `skills list` should show `vault-wiki`, then ask Hermes to run
+`settings` for that vault. Installation and config readback worked in a throwaway home, but Hermes
+warned that the config key is unrecognized; runtime skill loading and config injection have not
+been verified. If the skill cannot see the path, set `OBSIDIAN_VAULT_PATH` in Hermes's launching
+environment.
+
+**Other skill-compatible agents.** From the intended project directory, for example with Claude
+Code, run:
+
+```bash
+npx --yes skills add Jeremygarden/vault-wiki --agent claude-code --copy --yes
+```
+
+This copies into `.claude/skills/vault-wiki/`. Set `OBSIDIAN_VAULT_PATH` in the agent's launching
+environment (or give it the vault path), run the one-time `init` above, and verify
+`.claude/skills/vault-wiki/SKILL.md` exists and the agent can run `settings`. Alternatively use
+`npx --yes --allow-git=root github:Jeremygarden/vault-wiki install --agent agents --dir .`
+for a project-local `.agents/skills/vault-wiki/` copy. The skill needs the same Python version.
 
 ## How it works
 
@@ -60,32 +137,11 @@ the CLI, while git remains the recovery layer for any process with direct file a
 `vault-wiki.md` can rename every folder, define extra AI-write folders and protect custom human
 headings. Existing notes are not moved or migrated.
 
-## Install
-
-Python 3.10+; no packages.
-
-**Hermes Agent**
-
-```bash
-hermes skills install Jeremygarden/vault-wiki/skills/vault-wiki --category note-taking
-hermes config set skills.config.vault_wiki.path /path/to/your/vault
-```
-
-**Other skill-compatible agents**
-
-```bash
-npx skills add Jeremygarden/vault-wiki
-```
-
-Or copy `skills/vault-wiki/` into the agent's skill directory and set `OBSIDIAN_VAULT_PATH`.
-
 ## First use
 
-Ask the agent to set up the vault. It inspects the existing layout, confirms ownership, then runs
-`init`, which creates only missing settings, folders, rules and templates. Add a small controlled
-topic list to `vocabulary.md`, then ingest one source and inspect the git diff.
-
-For custom folders:
+After setup, add a small controlled topic list to `vocabulary.md`, then ingest one source and
+inspect the git diff. For custom folders, pass `--set` on the **first** `init` (before
+`vault-wiki.md` exists):
 
 ```bash
 python3 skills/vault-wiki/scripts/vaultwiki.py --vault /vault init \
@@ -151,4 +207,13 @@ not create a commit for a no-op run. See
 python3 -m unittest discover -s tests -v
 ```
 
-CI covers Python 3.10 and 3.13 on Linux, macOS and Windows. The project is MIT licensed.
+CI covers Python 3.10 and 3.13 on Linux, macOS and Windows. Packaging CI also runs
+`npm test` on Node 18 and 22 across those systems and checks `npm pack` contents. The project
+is MIT licensed.
+
+## Publishing to npm
+
+Maintainer only: after reviewing the package, run `npm login` and `npm publish` from the repo
+root. Do not publish from a test vault. After publication, `npx vault-wiki --version` (and
+`npx vault-wiki --vault /path/to/vault init`) works without GitHub or `--allow-git=root` flags.
+Publication has not been performed.
