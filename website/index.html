@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vault-wiki: an Obsidian wiki your AI drafts and you verify</title>
+<meta name="description" content="An agent skill that keeps a wiki in your own Obsidian vault. The AI saves sources and writes drafts, a checker compares numbers, dates and quotes with the originals, and only you mark a page verified.">
+<link rel="canonical" href="https://jeremygarden.github.io/vault-wiki/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="vault-wiki">
+<meta property="og:title" content="The AI writes in pencil. You hold the pen.">
+<meta property="og:description" content="An Obsidian wiki your AI drafts and you verify. Numbers, dates and quotes are checked against saved sources.">
+<meta property="og:url" content="https://jeremygarden.github.io/vault-wiki/">
+<meta property="og:image" content="https://jeremygarden.github.io/vault-wiki/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The AI writes in pencil. You hold the pen. vault-wiki">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#edf0f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14181a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar wrap">
+  <a class="name" href="./" aria-label="vault-wiki home">vault-wiki</a>
+  <nav aria-label="Main">
+    <a href="#session">See it work</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/Jeremygarden/vault-wiki">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero wrap">
+  <div class="pitch">
+    <h1><span>The AI writes in&nbsp;pencil.</span> <span>You hold <em>the&nbsp;pen.</em></span></h1>
+    <p class="promise">vault-wiki lets your AI agent keep a wiki in your own Obsidian vault. It saves each source, drafts the pages, and checks numbers, dates and quotes against the originals. Only you mark a page verified.</p>
+    <div class="cmd lead-cmd">
+      <pre><code>npx github:Jeremygarden/vault-wiki install --agent claude</code></pre>
+    </div>
+    <p class="aside">Or use <a href="#install">MCP, the Claude Code plugin, Hermes or another agent</a>.</p>
+  </div>
+
+  <figure class="page">
+    <figcaption>
+      <span class="file">03_Knowledge/Voyager 1.md</span>
+    </figcaption>
+    <div class="lines">
+      <p class="you"><b>You</b><span><span class="ring">status: verified<svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path d="M150 7C104-1 22 3 8 26c-12 22 48 31 98 30 52-1 92-12 88-31C190 8 128 3 74 8"/></svg></span></span></p>
+      <p class="ai"><b>AI</b><span><i>## Summary</i>
+&gt; Voyager 1 entered interstellar space on August 25, 2012.</span></p>
+      <p class="ai"><b>AI</b><span><i>## Evidence</i>
+- The plasma there is more than 40 times denser than in the outer heliosphere. [[Voyager 1 enters interstellar space]]
+- Gurnett: "Clearly we had passed through the heliopause." [[Voyager 1 enters interstellar space]]</span></p>
+      <p class="you"><b>You</b><span><i>## <span lang="zh">我的思考与反驳（人类专属区）</span> / My thinking</i>
+The date is inferred, not observed. Worth remembering.</span></p>
+    </div>
+    <p class="note">Excerpt of a real page from the demo below. On this site, red always marks the human’s part.</p>
+  </figure>
+</section>
+
+<section id="session" class="wrap">
+  <div class="intro">
+    <h2>One NASA press release, start to finish</h2>
+    <p>Real output from the command-line tool on a throwaway vault, with only the bold and the red added. The source is <a href="https://www.jpl.nasa.gov/news/nasa-spacecraft-embarks-on-historic-journey-into-interstellar-space/">JPL's 2013 Voyager release</a>. We planted two mistakes in the first draft.</p>
+  </div>
+
+  <ol class="scenes">
+    <li>
+      <div class="gloss">
+        <h3>It catches what the source never said</h3>
+        <p>NASA said 40 times, and Gurnett said “heliopause”. The draft is saved, and both errors are listed for the AI to fix.</p>
+      </div>
+      <div class="out">
+        <pre tabindex="0" aria-label="Terminal output: two findings"><code><span class="in">$ python3 vaultwiki.py put "03_Knowledge/Voyager 1.md" --from page.md</span>
+written: 03_Knowledge/Voyager 1.md
+
+## Not found in the linked sources: re-read and fix, or drop the precise value (2)
+<strong>- quote: "Clearly we had passed through the edge of the solar system."
+- number: 400 times</strong></code></pre>
+        <p class="exit">exit 1, findings</p>
+      </div>
+    </li>
+
+    <li>
+      <div class="gloss">
+        <h3>It compares values, not spelling</h3>
+        <p>A Chinese card on an English source still checks out, because dates and numbers are matched across formats.</p>
+      </div>
+      <div class="out">
+        <dl class="pairs">
+          <div><dt lang="zh">约190亿公里</dt><dd>19 billion kilometers</dd></div>
+          <div><dt lang="zh">2012年8月25日</dt><dd>Aug. 25, 2012</dd></div>
+          <div><dt lang="zh">40倍以上</dt><dd>more than 40 times</dd></div>
+        </dl>
+        <pre tabindex="0" aria-label="Terminal output: no findings"><code><span class="in">$ python3 vaultwiki.py check "10_Sources/Voyager 1 enters interstellar space.md"</span>
+
+checked 1 note(s), <strong>0 with findings</strong></code></pre>
+        <p class="exit">exit 0, clean</p>
+      </div>
+    </li>
+
+    <li>
+      <div class="gloss">
+        <h3>It will not overwrite you</h3>
+        <p>The tool keeps a hash of every note it writes. Once you verify or edit one, the AI can no longer write over it.</p>
+      </div>
+      <div class="out">
+        <pre tabindex="0" aria-label="Terminal output: refusal"><code><span class="in">$ python3 vaultwiki.py put "03_Knowledge/Voyager 1.md" --from update.md</span>
+<strong>REFUSED: 03_Knowledge/Voyager 1.md is verified. Use `propose` so the human can approve the change</strong></code></pre>
+        <p class="exit">exit 3, refused</p>
+      </div>
+    </li>
+
+    <li>
+      <div class="gloss">
+        <h3>It proposes, and leaves the answer blank</h3>
+        <p>A newer NASA page gives a new distance. The AI files a diff that keeps both figures. You fill in the decision, in Obsidian, whenever you like.</p>
+      </div>
+      <div class="out">
+        <pre tabindex="0" aria-label="Terminal output: proposal created"><code><span class="in">$ python3 vaultwiki.py propose "03_Knowledge/Voyager 1.md" --from update.md --reason "NASA's mission page gives a newer distance."</span>
+proposal: 90_System/proposals/20261230075651-Voyager 1.md <strong>(target unchanged)</strong></code></pre>
+        <p class="exit">exit 0. An excerpt of that file:</p>
+        <pre tabindex="0" aria-label="Excerpt of the proposal file"><code>status: open
+<span class="ring you">decision: ""<svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path d="M150 7C104-1 22 3 8 26c-12 22 48 31 98 30 52-1 92-12 88-31C190 8 128 3 74 8"/></svg></span>
+
++## Disagreements and superseded claims
++- Distance from the sun: about 12 billion miles in the 2013 release [[Voyager 1 enters interstellar space]]; more than 16 billion miles on the later mission page [[Voyager 1 mission page]].</code></pre>
+      </div>
+    </li>
+
+    <li>
+      <div class="gloss">
+        <h3>It looks after the whole wiki</h3>
+        <p>One read-only report covers disputes, stale and duplicate pages, gaps, orphans, and anything waiting on you.</p>
+      </div>
+      <div class="out">
+        <pre tabindex="0" aria-label="Terminal output: health report"><code><span class="in">$ python3 vaultwiki.py health</span>
+{"contested":[],"stale":[],"duplicate_entities":[],"similar_pages":[],"missing_pages":[],<strong>"orphans":["03_Knowledge/Voyager 1.md"]</strong>,"unreviewed":["03_Knowledge/Voyager 1.md"],"fix_requests":[],<strong>"proposals":[{"proposal":"90_System/proposals/20261230075651-Voyager 1.md","target":"03_Knowledge/Voyager 1.md","decision":""}]</strong>}</code></pre>
+        <p class="exit">exit 0</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="layers" class="wrap">
+  <div class="intro">
+    <h2>Who may write where</h2>
+    <p>Plain Markdown in folders you can rename. Review is optional: ignore the wiki and it keeps growing, with every AI page still labelled a draft.</p>
+  </div>
+  <table role="table">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Folder</th><th role="columnheader" scope="col">The AI</th><th role="columnheader" scope="col">You</th></tr></thead>
+    <tbody role="rowgroup">
+      <tr role="row"><th role="rowheader" scope="row"><code>99_Archive/clippings</code>Original source text</th><td role="cell" data-who="The AI">Saves it once, never changes it</td><td role="cell" data-who="You" class="you">Read it to settle a doubt</td></tr>
+      <tr role="row"><th role="rowheader" scope="row"><code>10_Sources</code>One card per source</th><td role="cell" data-who="The AI">Drafts</td><td role="cell" data-who="You" class="you">Edit or verify, if you want</td></tr>
+      <tr role="row"><th role="rowheader" scope="row"><code>03_Knowledge</code>Topic pages that cite the cards</th><td role="cell" data-who="The AI">Drafts, until you edit or verify the page</td><td role="cell" data-who="You" class="you">Verify, add your thinking, or ask for a fix with <code>[!fix]</code></td></tr>
+      <tr role="row"><th role="rowheader" scope="row"><code>90_System/proposals</code>Suggested edits, as diffs</th><td role="cell" data-who="The AI">Files them with an empty <code>decision</code></td><td role="cell" data-who="You" class="you">Set <code>accept</code> or <code>reject</code></td></tr>
+      <tr role="row"><th role="rowheader" scope="row"><code>01_Projects</code> <code>02_Areas</code>Your own work</th><td role="cell" data-who="The AI">Reads, and can only propose</td><td role="cell" data-who="You" class="you">Yours</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="limits" class="wrap split">
+  <div class="intro">
+    <h2>What it cannot do</h2>
+  </div>
+  <div class="limits">
+    <p><strong>It cannot prove a sentence is true.</strong> A clean check means the value occurs in a linked source, not that it supports the claim. Read the original before acting on medical, legal or financial notes.</p>
+    <p><strong>It cannot stop a program that skips it.</strong> The rules hold when the agent uses the tool. Anything with direct file access can ignore them, so keep the vault in git.</p>
+    <p><strong>It does not do arithmetic for you.</strong> Rounded or calculated values are flagged even when they are right.</p>
+  </div>
+</section>
+
+<section id="install" class="wrap">
+  <div class="intro">
+    <h2>Install</h2>
+    <p>Needs Python 3.10 or later and no Python packages. There is no hosted service, vector database or required Obsidian plugin. The <code>npx</code> commands also need Node.js, and run straight from GitHub.</p>
+  </div>
+  <div class="ways">
+    <div class="way">
+      <div class="gloss"><h3>npx</h3><p>Copies the skill into your agent's skills folder. <code>--agent</code> also takes <code>codex</code>, <code>cursor</code> or <code>agents</code>.</p></div>
+      <div class="cmd"><pre><code>npx github:Jeremygarden/vault-wiki install --agent claude</code></pre></div>
+    </div>
+    <div class="way">
+      <div class="gloss"><h3>Claude Code plugin</h3><p>Run both inside Claude Code.</p></div>
+      <div class="cmd"><pre><code>/plugin marketplace add Jeremygarden/vault-wiki
+/plugin install vault-wiki@vault-wiki</code></pre></div>
+    </div>
+    <div class="way">
+      <div class="gloss"><h3>MCP</h3><p>For any MCP client. Set your own vault path.</p></div>
+      <div class="cmd json"><pre tabindex="0" aria-label="MCP configuration"><code>{
+  "mcpServers": {
+    "vault-wiki": {
+      "command": "npx",
+      "args": ["-y", "github:Jeremygarden/vault-wiki",
+               "mcp", "--vault", "/path/to/vault"]
+    }
+  }
+}</code></pre></div>
+    </div>
+    <div class="way">
+      <div class="gloss"><h3>Hermes Agent</h3></div>
+      <div class="cmd"><pre><code>hermes skills install Jeremygarden/vault-wiki/skills/vault-wiki --category note-taking</code></pre></div>
+    </div>
+    <div class="way">
+      <div class="gloss"><h3>Other agents</h3><p>Any agent that reads skills.</p></div>
+      <div class="cmd"><pre><code>npx skills add Jeremygarden/vault-wiki</code></pre></div>
+    </div>
+  </div>
+  <div class="way then">
+    <h3>Then tell your agent</h3>
+    <p><q>Set up my vault, then file this link.</q> It looks at your existing folders and asks before creating anything.</p>
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <p>Inspired by <a href="https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f">Andrej Karpathy's LLM Wiki</a>.</p>
+  <p><a href="https://github.com/Jeremygarden/vault-wiki">Source</a> <a href="https://github.com/Jeremygarden/vault-wiki/blob/main/docs/OVERVIEW.md">Technical overview</a> <span>MIT licensed</span></p>
+</footer>
+
+<p id="said" class="sr" role="status"></p>
+<script src="copy.js" defer></script>
+</body>
+</html>
