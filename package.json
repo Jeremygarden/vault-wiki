@@ -1,0 +1,27 @@
+{
+  "name": "vault-wiki",
+  "version": "2.0.0",
+  "description": "CLI and MCP packaging for the vault-wiki Obsidian agent skill",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Jeremygarden/vault-wiki.git"
+  },
+  "homepage": "https://jeremygarden.github.io/vault-wiki/",
+  "keywords": ["obsidian", "wiki", "agent-skill", "mcp", "knowledge-base"],
+  "bin": {
+    "vault-wiki": "bin/vault-wiki.js"
+  },
+  "files": [
+    "bin/vault-wiki.js",
+    "bin/python.mjs",
+    "mcp/*.mjs",
+    "mcp/README.md",
+    "skills/vault-wiki/SKILL.md",
+    "skills/vault-wiki/scripts/*.py",
+    "skills/vault-wiki/references/*.md",
+    "skills/vault-wiki/templates/*.md"
+  ],
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test test/node/*.test.mjs" }
+}
