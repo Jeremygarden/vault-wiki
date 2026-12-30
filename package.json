@@ -1,6 +1,7 @@
 {
   "name": "vault-wiki",
   "version": "2.0.0",
+  "type": "module",
   "description": "CLI and MCP packaging for the vault-wiki Obsidian agent skill",
   "license": "MIT",
   "repository": {
@@ -16,6 +17,7 @@
     "bin/vault-wiki.js",
     "bin/python.mjs",
     "mcp/*.mjs",
+    "mcp/read_note.py",
     "mcp/README.md",
     "skills/vault-wiki/SKILL.md",
     "skills/vault-wiki/scripts/*.py",

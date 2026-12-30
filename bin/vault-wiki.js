@@ -114,7 +114,7 @@ function install(args) {
 }
 
 function run(program, args, env = process.env) {
-  const child = spawn(program, args, { stdio: 'inherit', env, windowsHide: true });
+  const child = spawn(program, args, { stdio: 'inherit', env: { ...env, PYTHONDONTWRITEBYTECODE: '1' }, windowsHide: true });
   const forward = (signal) => { if (child.pid) child.kill(signal); };
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, forward);
   child.on('error', (error) => { console.error(`vault-wiki: ${error.message}`); process.exitCode = 2; });
