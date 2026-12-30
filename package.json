@@ -25,5 +25,5 @@
     "skills/vault-wiki/templates/*.md"
   ],
   "engines": { "node": ">=18" },
-  "scripts": { "test": "node --test test/node/*.test.mjs" }
+  "scripts": { "test": "node --test test/node/cli.test.mjs test/node/mcp.test.mjs test/node/pack.test.mjs" }
 }
