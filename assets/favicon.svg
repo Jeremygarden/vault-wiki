@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>.g{stroke:#566066}.p{stroke:#c2280e}@media (prefers-color-scheme:dark){.g{stroke:#a0abb0}.p{stroke:#ff7f68}}</style>
+  <g fill="none" stroke-linecap="round" stroke-width="3">
+    <path class="g" d="M11 13h10M11 19h6"/>
+    <path class="p" d="M23 4.500C16 1 4 4 3 15c-1 10 8 14 15 13 8-1 12-8 11-15C28 7 21 3 13 5"/>
+  </g>
+</svg>
