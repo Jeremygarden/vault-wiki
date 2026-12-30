@@ -22,4 +22,10 @@ jobs:
         env:
           HOME: ${{ runner.temp }}
           HERMES_HOME: ${{ runner.temp }}/vault-wiki-hermes-test
-        run: npm test
+        shell: bash
+        # On failure, repeat the failing part as an annotation so it is readable without signing in.
+        run: |
+          npm test 2>&1 | tee test.log && exit 0
+          summary=$(grep -A40 -E '^✖|^not ok|failing tests' test.log | tail -c 3500)
+          echo "::error::${summary//$'\n'/%0A}"
+          exit 1

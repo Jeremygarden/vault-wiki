@@ -12,7 +12,7 @@ def main():
         rel = vault.rel(sys.argv[2])
         if not rel.endswith(".md") or not vault.path(rel).is_file():
             raise VaultError(f"no such note: {rel}")
-        sys.stdout.write(vault.read_text(rel))
+        sys.stdout.buffer.write(vault.read_text(rel).encode("utf-8"))  # no CRLF translation on Windows
         return 0
     except VaultError as error:
         print(f"REFUSED: {error}", file=sys.stderr)
