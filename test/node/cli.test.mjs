@@ -67,7 +67,7 @@ test('install locations, no overwrite without force, identity check, symlink ref
     const project = join(base, `project-${agent}`);
     const target = join(project, folder, 'skills', 'vault-wiki');
     assert.equal(cli(['install', '--agent', agent, '--dir', project], home).status, 0);
-    assert.match(readFileSync(join(target, 'SKILL.md'), 'utf8'), /^---\nname: vault-wiki/m);
+    assert.match(readFileSync(join(target, 'SKILL.md'), 'utf8'), /^---\r?\nname: vault-wiki/m);
     assert.ok(existsSync(join(target, 'scripts/vaultwiki.py')));
     assert.equal(cli(['install', '--agent', agent, '--dir', project], home).status, 2);
     writeFileSync(join(target, 'SKILL.md'), '---\nname: something-else\n---\n');
